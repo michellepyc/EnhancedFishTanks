@@ -1,5 +1,13 @@
 {
   "dependencies": {
+    "com.enhancedfishtanks": {
+      "version": "file:com.enhancedfishtanks",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {
+        "com.unity.render-pipelines.universal": "14.0.12"
+      }
+    },
     "com.unity.burst": {
       "version": "1.8.21",
       "depth": 1,

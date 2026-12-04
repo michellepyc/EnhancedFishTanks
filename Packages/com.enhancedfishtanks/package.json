@@ -1,0 +1,19 @@
+{
+  "name": "com.enhancedfishtanks",
+  "version": "0.1.0",
+  "displayName": "Enhanced Fishtanks",
+  "description": "Movable fish tanks and liquid containers for URP: transform-driven motion state, analytic tank volumes, a physically based slosh model and a transparent liquid renderer. Exposes motion, walls and water surface through small C# interfaces so agents (fish, props) can react to the tank.",
+  "unity": "2022.3",
+  "keywords": [
+    "liquid",
+    "slosh",
+    "fish tank",
+    "URP"
+  ],
+  "author": {
+    "name": "Michelle Chen and Howie Lo"
+  },
+  "dependencies": {
+    "com.unity.render-pipelines.universal": "14.0.12"
+  }
+}

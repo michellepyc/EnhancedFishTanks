@@ -27,6 +27,19 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
+        public void AngularVelocity_StaysAccurateForTinyHighFrameRateSteps()
+        {
+            // 90 °/s at 2000 fps is a 0.045° step, where acos(w) would round to zero in single precision.
+            const float dt = 1f / 2000f;
+            Quaternion previous = Quaternion.Euler(10f, 20f, 0f);
+            Quaternion current = Quaternion.AngleAxis(90f * dt, Vector3.up) * previous;
+
+            Vector3 omega = MotionMath.AngularVelocityFromRotations(previous, current, dt);
+
+            Assert.AreEqual(Mathf.PI / 2f, omega.y, 0.01f * Mathf.PI / 2f);
+        }
+
+        [Test]
         public void AngularVelocity_WrapsShortWayRound()
         {
             const float dt = 1f / 60f;

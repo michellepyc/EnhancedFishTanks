@@ -13,11 +13,10 @@ namespace EnhancedFishtanks
     public static class MotionMath
     {
         /// <summary>
-        /// Below this rotation angle (degrees) a frame-to-frame rotation is treated as no rotation at all, because
-        /// the rotation axis returned by <see cref="Quaternion.ToAngleAxis"/> is numerically meaningless there.
-        /// 1e-4° per frame is about 0.006 °/s at 60 Hz, far below anything visible.
+        /// Below this value of sin(θ/2) a frame-to-frame rotation is treated as no rotation at all, because its
+        /// axis is numerically meaningless there. 1e-7 corresponds to θ ≈ 1.1e-5°, far below anything visible.
         /// </summary>
-        public const float MinimumRotationDegrees = 1e-4f;
+        public const float MinimumHalfAngleSine = 1e-7f;
 
         /// <summary>
         /// Angular velocity (world axis × rate, rad/s) that rotates <paramref name="previous"/> into
@@ -36,28 +35,32 @@ namespace EnhancedFishtanks
             }
 
             // World-space delta rotation: current = delta · previous  =>  delta = current · previous⁻¹.
-            // Normalize both inputs first: accumulated float drift can push |q| slightly above 1, which makes
-            // ToAngleAxis evaluate acos(w > 1) = NaN.
+            // Normalize both inputs first so float drift in |q| cannot distort the angle.
             Quaternion delta = Normalize(current) * Quaternion.Inverse(Normalize(previous));
-            delta.ToAngleAxis(out float angleDegrees, out Vector3 axis);
 
-            // ToAngleAxis returns an angle in [0°, 360°]. q and -q describe the same rotation, so 340° about +axis
-            // is really -20° about +axis. Wrapping to (-180°, 180°] picks the short way round, which is what a
-            // physical object did between two frames.
-            if (angleDegrees > 180f)
+            // q and −q describe the same rotation; the one with w ≥ 0 has angle θ ∈ [0°, 180°], i.e. the short way
+            // round (a 350° → 10° step is +20°, not −340°). This is the same result as Quaternion.ToAngleAxis
+            // followed by wrapping angles above 180° to angle − 360°.
+            if (delta.w < 0f)
             {
-                angleDegrees -= 360f;
+                delta = new Quaternion(-delta.x, -delta.y, -delta.z, -delta.w);
             }
 
-            // Identity rotation: the axis is undefined (Unity returns an arbitrary or non-finite axis). Report no
-            // rotation rather than a random direction.
-            if (Mathf.Abs(angleDegrees) < MinimumRotationDegrees || !IsFinite(axis))
+            // A unit quaternion is (axis · sin(θ/2), cos(θ/2)). ToAngleAxis recovers θ = 2·acos(w), which loses
+            // all precision for small θ: at 90 °/s and 1000 fps, w = cos(0.045°) rounds to exactly 1 in single
+            // precision and the rotation vanishes. θ = 2·atan2(sin(θ/2), cos(θ/2)) stays accurate at any angle.
+            Vector3 axisTimesSine = new Vector3(delta.x, delta.y, delta.z);
+            float halfAngleSine = axisTimesSine.magnitude;
+            if (halfAngleSine < MinimumHalfAngleSine)
             {
+                // Identity rotation: the axis is undefined. Report no rotation rather than a random direction.
                 return Vector3.zero;
             }
 
-            // ω = axis · θ / Δt, with θ converted from degrees to radians.
-            return axis.normalized * (angleDegrees * Mathf.Deg2Rad / deltaTime);
+            float angleRadians = 2f * Mathf.Atan2(halfAngleSine, delta.w);
+
+            // ω = axis · θ / Δt (rad/s).
+            return axisTimesSine / halfAngleSine * (angleRadians / deltaTime);
         }
 
         /// <summary>

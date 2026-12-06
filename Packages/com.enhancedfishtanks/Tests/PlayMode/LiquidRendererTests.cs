@@ -1,0 +1,138 @@
+using System.Collections;
+using EnhancedFishtanks.Liquid;
+using EnhancedFishtanks.Tank;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace EnhancedFishtanks.Tests
+{
+    /// <summary>
+    /// Builds minimal tanks in code (no prefab or scene dependency) and checks that the liquid renderer instances
+    /// its materials per tank and pushes a valid container and surface every frame.
+    /// </summary>
+    public class LiquidRendererTests
+    {
+        private static readonly int SurfacePointId = Shader.PropertyToID("_SurfacePoint");
+        private static readonly int SurfaceNormalId = Shader.PropertyToID("_SurfaceNormal");
+        private static readonly int BoxHalfExtentsId = Shader.PropertyToID("_BoxHalfExtents");
+
+        private readonly System.Collections.Generic.List<Object> _created = new System.Collections.Generic.List<Object>();
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (Object o in _created)
+            {
+                Object.Destroy(o);
+            }
+
+            _created.Clear();
+        }
+
+        [UnityTest]
+        public IEnumerator PushesLevelSurfaceAtFillHeight_AndContainerSize()
+        {
+            LiquidRenderer renderer = CreateTank(new Vector3(0f, 1f, 0f), Quaternion.identity, 0.8f);
+            yield return null;
+            yield return null;
+
+            Material body = renderer.BodyMaterial;
+            Vector4 half = body.GetVector(BoxHalfExtentsId);
+            Assert.AreEqual(1f, half.w, "values not marked as set");
+            Assert.AreEqual(0.5f, half.x, 1e-5f);
+            Assert.AreEqual(0.3f, half.y, 1e-5f);
+            Assert.AreEqual(0.25f, half.z, 1e-5f);
+
+            // Centre at y = 1, inner height 0.6, 80 % full: 1 − 0.3 + 0.8 · 0.6 = 1.18.
+            Assert.AreEqual(1.18f, body.GetVector(SurfacePointId).y, 1e-4f);
+            Assert.AreEqual(1f, body.GetVector(SurfaceNormalId).y, 1e-5f);
+            Assert.AreEqual(body.GetVector(SurfacePointId), renderer.SurfaceMaterial.GetVector(SurfacePointId));
+        }
+
+        [UnityTest]
+        public IEnumerator RotatedTank_KeepsSurfaceWorldLevel()
+        {
+            LiquidRenderer renderer = CreateTank(Vector3.zero, Quaternion.Euler(0f, 0f, 30f), 0.5f);
+            yield return null;
+            yield return null;
+
+            Vector4 normal = renderer.BodyMaterial.GetVector(SurfaceNormalId);
+            Assert.AreEqual(0f, normal.x, 1e-5f);
+            Assert.AreEqual(1f, normal.y, 1e-5f);
+            // 50 % of a box is exact at any tilt by symmetry: the surface passes through the centre.
+            Assert.AreEqual(0f, renderer.BodyMaterial.GetVector(SurfacePointId).y, 1e-4f);
+        }
+
+        [UnityTest]
+        public IEnumerator EachTankGetsItsOwnMaterialInstances()
+        {
+            Material sharedBody = new Material(Shader.Find("EnhancedFishtanks/LiquidBody"));
+            Material sharedSurface = new Material(Shader.Find("EnhancedFishtanks/LiquidSurface"));
+            _created.Add(sharedBody);
+            _created.Add(sharedSurface);
+
+            LiquidRenderer a = CreateTank(new Vector3(-2f, 0f, 0f), Quaternion.identity, 0.3f, sharedSurface, sharedBody);
+            LiquidRenderer b = CreateTank(new Vector3(2f, 0f, 0f), Quaternion.identity, 0.9f, sharedSurface, sharedBody);
+            yield return null;
+            yield return null;
+
+            Assert.AreNotSame(sharedBody, a.BodyMaterial);
+            Assert.AreNotSame(a.BodyMaterial, b.BodyMaterial);
+            Assert.AreNotSame(a.SurfaceMaterial, b.SurfaceMaterial);
+            // Different fill levels must stay different: no shared state between tanks.
+            Assert.AreNotEqual(a.BodyMaterial.GetVector(SurfacePointId).y, b.BodyMaterial.GetVector(SurfacePointId).y);
+            Assert.AreEqual(0f, sharedBody.GetVector(BoxHalfExtentsId).w, "the shared material was written to");
+        }
+
+        private LiquidRenderer CreateTank(Vector3 position, Quaternion rotation, float fill,
+            Material surfaceMaterial = null, Material bodyMaterial = null)
+        {
+            // Built inactive so every reference is in place before Awake runs.
+            var tank = new GameObject("TestTank");
+            tank.SetActive(false);
+            tank.transform.SetPositionAndRotation(position, rotation);
+            _created.Add(tank);
+            tank.AddComponent<BoxTankVolume>();
+            tank.AddComponent<LiquidSlosh>().FillLevel01 = fill;
+
+            var liquid = new GameObject("Liquid");
+            liquid.transform.SetParent(tank.transform, false);
+            MeshRenderer surface = CreateRenderer(liquid.transform, "LiquidSurface",
+                surfaceMaterial, "EnhancedFishtanks/LiquidSurface");
+            MeshRenderer body = CreateRenderer(liquid.transform, "LiquidBody", bodyMaterial, "EnhancedFishtanks/LiquidBody");
+
+            var renderer = liquid.AddComponent<LiquidRenderer>();
+            SetPrivate(renderer, "_surfaceRenderer", surface);
+            SetPrivate(renderer, "_bodyRenderer", body);
+
+            tank.SetActive(true);
+            return renderer;
+        }
+
+        private MeshRenderer CreateRenderer(Transform parent, string name, Material material, string shaderName)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>();
+            var meshRenderer = go.AddComponent<MeshRenderer>();
+            if (material == null)
+            {
+                material = new Material(Shader.Find(shaderName));
+                _created.Add(material);
+            }
+
+            meshRenderer.sharedMaterial = material;
+            return meshRenderer;
+        }
+
+        private static void SetPrivate(Object target, string field, Object value)
+        {
+            // The renderer's references are Inspector-only fields; tests assign them the way the Inspector would.
+            System.Reflection.FieldInfo info = target.GetType().GetField(field,
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(info, $"field {field} not found");
+            info.SetValue(target, value);
+        }
+    }
+}

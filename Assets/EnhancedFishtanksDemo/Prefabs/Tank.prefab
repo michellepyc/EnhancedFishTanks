@@ -175,6 +175,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 9035625116069410925}
+  - component: {fileID: 5608511265651205530}
   m_Layer: 0
   m_Name: Liquid
   m_TagString: Untagged
@@ -199,6 +200,20 @@ Transform:
   - {fileID: 6313475149567688071}
   m_Father: {fileID: 2817947372760440079}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5608511265651205530
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2816214886098212384}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8141146cd80a24b7090e47ece316d6e7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _surfaceRenderer: {fileID: 2531290920777278843}
+  _bodyRenderer: {fileID: 6656052451594736313}
 --- !u!1 &5076179291355924444
 GameObject:
   m_ObjectHideFlags: 0

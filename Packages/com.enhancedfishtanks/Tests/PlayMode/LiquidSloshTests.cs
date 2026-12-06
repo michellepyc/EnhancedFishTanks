@@ -1,0 +1,153 @@
+using System.Collections;
+using System.Collections.Generic;
+using EnhancedFishtanks.Liquid;
+using EnhancedFishtanks.Tank;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace EnhancedFishtanks.Tests
+{
+    /// <summary>
+    /// Drives code-built tanks with <see cref="ScriptedTankMotion"/> and checks the slosh response end to end:
+    /// an impulse tilts the surface and it settles, hard noise never produces NaN, and shaking one tank leaves
+    /// another exactly at rest (no shared state).
+    /// </summary>
+    public class LiquidSloshTests
+    {
+        // Oil-like viscosity: ζ ≈ 0.285, so the impulse response settles within a few seconds of test time.
+        private const float OilViscosity = 9e-5f;
+
+        private readonly List<GameObject> _created = new List<GameObject>();
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (GameObject go in _created)
+            {
+                Object.Destroy(go);
+            }
+
+            _created.Clear();
+        }
+
+        [UnityTest]
+        public IEnumerator Impulse_TiltsSurface_ThenSettles()
+        {
+            (LiquidSlosh slosh, ScriptedTankMotion motion) = CreateTank(Vector3.zero, OilViscosity);
+            motion.Mode = ScriptedTankMotion.MotionMode.Impulse;
+            motion.Play();
+
+            float peak = 0f;
+            float start = Time.time;
+            while (Time.time - start < 0.5f)
+            {
+                yield return null;
+                peak = Mathf.Max(peak, Mathf.Abs(slosh.SlopeX));
+            }
+
+            Assert.That(peak, Is.GreaterThan(0.05f), "impulse did not tilt the surface");
+
+            start = Time.time;
+            while (Time.time - start < 5f)
+            {
+                yield return null;
+            }
+
+            Assert.That(Mathf.Abs(slosh.SlopeX), Is.LessThan(0.005f), "surface did not settle");
+            Assert.That(Vector3.Angle(Vector3.up, slosh.SurfaceNormal), Is.LessThan(0.3f));
+        }
+
+        [UnityTest]
+        public IEnumerator HardNoiseShaking_NeverProducesNaN()
+        {
+            (LiquidSlosh slosh, ScriptedTankMotion motion) =
+                CreateTank(Vector3.zero, SloshMath.WaterKinematicViscosity);
+            motion.Mode = ScriptedTankMotion.MotionMode.Noise;
+            motion.Amplitude = new Vector3(0.3f, 0.2f, 0.3f);
+            motion.Frequency = new Vector3(4f, 3f, 5f);
+            motion.Play();
+
+            float start = Time.time;
+            while (Time.time - start < 10f)
+            {
+                yield return null;
+                Vector3 normal = slosh.SurfaceNormal;
+                Assert.IsTrue(MotionMath.IsFinite(normal) && MotionMath.IsFinite(slosh.SurfacePoint), "NaN surface");
+                Assert.IsTrue(float.IsFinite(slosh.SlopeX) && float.IsFinite(slosh.SlopeZ), "NaN slope");
+                // The soft clamp keeps the tilt below the 35° default limit.
+                Assert.That(Vector3.Angle(Vector3.up, normal), Is.LessThan(50f));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ShakingOneTank_LeavesAnotherExactlyAtRest()
+        {
+            (LiquidSlosh shaken, ScriptedTankMotion motion) =
+                CreateTank(new Vector3(-2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+            (LiquidSlosh still, ScriptedTankMotion stillMotion) =
+                CreateTank(new Vector3(2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+            stillMotion.enabled = false;
+
+            motion.Mode = ScriptedTankMotion.MotionMode.Noise;
+            motion.Amplitude = new Vector3(0.2f, 0f, 0.2f);
+            motion.Frequency = new Vector3(3f, 0f, 4f);
+            motion.Play();
+
+            float largestShakenSlope = 0f;
+            float start = Time.time;
+            while (Time.time - start < 2f)
+            {
+                yield return null;
+                largestShakenSlope = Mathf.Max(largestShakenSlope, Mathf.Abs(shaken.SlopeX));
+                // Exactly, not approximately: any leak of state between tanks would show up here.
+                Assert.AreEqual(0f, still.SlopeX);
+                Assert.AreEqual(0f, still.SlopeZ);
+                Assert.AreEqual(Vector3.up, still.SurfaceNormal);
+            }
+
+            Assert.That(largestShakenSlope, Is.GreaterThan(0.01f), "the shaken tank did not slosh");
+        }
+
+        [UnityTest]
+        public IEnumerator MotionReset_ResetsSlosh()
+        {
+            (LiquidSlosh slosh, ScriptedTankMotion motion) =
+                CreateTank(Vector3.zero, SloshMath.WaterKinematicViscosity);
+            motion.Mode = ScriptedTankMotion.MotionMode.Impulse;
+            motion.Play();
+
+            float start = Time.time;
+            while (Time.time - start < 0.4f)
+            {
+                yield return null;
+            }
+
+            Assert.That(Mathf.Abs(slosh.SlopeX), Is.GreaterThan(0f));
+            slosh.GetComponent<TankMotionState>().ResetMotion();
+            Assert.AreEqual(0f, slosh.SlopeX);
+            Assert.AreEqual(Vector3.up, slosh.SurfaceNormal);
+        }
+
+        private (LiquidSlosh, ScriptedTankMotion) CreateTank(Vector3 position, float viscosity)
+        {
+            // Built inactive so the configuration is complete before Awake/OnEnable run.
+            var tank = new GameObject("SloshTestTank");
+            tank.SetActive(false);
+            tank.transform.position = position;
+            _created.Add(tank);
+
+            var motion = tank.AddComponent<ScriptedTankMotion>();
+            motion.Mode = ScriptedTankMotion.MotionMode.Impulse;
+            tank.AddComponent<TankMotionState>();
+            tank.AddComponent<BoxTankVolume>();
+            var slosh = tank.AddComponent<LiquidSlosh>();
+            slosh.KinematicViscosity = viscosity;
+
+            tank.SetActive(true);
+            // Played explicitly by each test, after it has chosen the mode.
+            motion.Stop(returnToBasePose: false);
+            return (slosh, motion);
+        }
+    }
+}

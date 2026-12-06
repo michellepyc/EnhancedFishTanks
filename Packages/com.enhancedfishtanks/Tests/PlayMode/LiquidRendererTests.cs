@@ -85,8 +85,29 @@ namespace EnhancedFishtanks.Tests
             Assert.AreEqual(0f, sharedBody.GetVector(BoxHalfExtentsId).w, "the shared material was written to");
         }
 
+        [UnityTest]
+        public IEnumerator PresetLookIsCopiedIntoTheInstances()
+        {
+            var preset = ScriptableObject.CreateInstance<LiquidPreset>();
+            _created.Add(preset);
+            SetPrivate(preset, "_waterColor", new Color(0.9f, 0.5f, 0.1f, 0.9f));
+            SetPrivate(preset, "_absorption", 7f);
+
+            LiquidRenderer renderer = CreateTank(Vector3.zero, Quaternion.identity, 0.5f, preset: preset);
+            yield return null;
+
+            // Materials round-trip colours through their own storage, so compare per channel with a tolerance.
+            Color water = renderer.BodyMaterial.GetColor("_WaterColor");
+            Assert.AreEqual(0.9f, water.r, 1e-3f);
+            Assert.AreEqual(0.5f, water.g, 1e-3f);
+            Assert.AreEqual(0.1f, water.b, 1e-3f);
+            Assert.AreEqual(0.9f, water.a, 1e-3f);
+            Assert.AreEqual(7f, renderer.SurfaceMaterial.GetFloat("_Absorption"));
+            Assert.AreEqual(7f, renderer.BodyMaterial.GetFloat("_Absorption"));
+        }
+
         private LiquidRenderer CreateTank(Vector3 position, Quaternion rotation, float fill,
-            Material surfaceMaterial = null, Material bodyMaterial = null)
+            Material surfaceMaterial = null, Material bodyMaterial = null, LiquidPreset preset = null)
         {
             // Built inactive so every reference is in place before Awake runs.
             var tank = new GameObject("TestTank");
@@ -94,7 +115,9 @@ namespace EnhancedFishtanks.Tests
             tank.transform.SetPositionAndRotation(position, rotation);
             _created.Add(tank);
             tank.AddComponent<BoxTankVolume>();
-            tank.AddComponent<LiquidSlosh>().FillLevel01 = fill;
+            var slosh = tank.AddComponent<LiquidSlosh>();
+            slosh.FillLevel01 = fill;
+            slosh.Preset = preset;
 
             var liquid = new GameObject("Liquid");
             liquid.transform.SetParent(tank.transform, false);
@@ -126,7 +149,7 @@ namespace EnhancedFishtanks.Tests
             return meshRenderer;
         }
 
-        private static void SetPrivate(Object target, string field, Object value)
+        private static void SetPrivate(Object target, string field, object value)
         {
             // The renderer's references are Inspector-only fields; tests assign them the way the Inspector would.
             System.Reflection.FieldInfo info = target.GetType().GetField(field,

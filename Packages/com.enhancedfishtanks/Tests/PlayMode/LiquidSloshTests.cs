@@ -110,6 +110,32 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
+        public IEnumerator Oil_SettlesFasterThanWater()
+        {
+            (LiquidSlosh water, ScriptedTankMotion waterMotion) =
+                CreateTank(new Vector3(-2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+            (LiquidSlosh oil, ScriptedTankMotion oilMotion) = CreateTank(new Vector3(2f, 0f, 0f), OilViscosity);
+            waterMotion.Play();
+            oilMotion.Play();
+
+            // Identical impulses; compare the largest slope in the window 2–3 s after the start.
+            float waterLate = 0f;
+            float oilLate = 0f;
+            float start = Time.time;
+            while (Time.time - start < 3f)
+            {
+                yield return null;
+                if (Time.time - start > 2f)
+                {
+                    waterLate = Mathf.Max(waterLate, Mathf.Abs(water.SlopeX));
+                    oilLate = Mathf.Max(oilLate, Mathf.Abs(oil.SlopeX));
+                }
+            }
+
+            Assert.That(oilLate, Is.LessThan(0.25f * waterLate), $"oil {oilLate:F4} vs water {waterLate:F4}");
+        }
+
+        [UnityTest]
         public IEnumerator MotionReset_ResetsSlosh()
         {
             (LiquidSlosh slosh, ScriptedTankMotion motion) =

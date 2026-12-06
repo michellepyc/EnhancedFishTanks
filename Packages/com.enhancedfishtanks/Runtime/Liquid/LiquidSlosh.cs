@@ -38,7 +38,11 @@ namespace EnhancedFishtanks.Liquid
         [Range(0f, 1f)]
         private float _fillLevel01 = 0.8f;
 
-        [Tooltip("Kinematic viscosity ν of the liquid, in m²/s (water ≈ 1e-6).")]
+        [Tooltip("The liquid in this tank (viscosity and look). If empty, Kinematic Viscosity below is used.")]
+        [SerializeField]
+        private LiquidPreset _preset;
+
+        [Tooltip("Kinematic viscosity ν in m²/s (water ≈ 1e-6), used only when no preset is assigned.")]
         [SerializeField]
         private float _kinematicViscosity = SloshMath.WaterKinematicViscosity;
 
@@ -79,15 +83,25 @@ namespace EnhancedFishtanks.Liquid
             set => _fillLevel01 = Mathf.Clamp01(value);
         }
 
-        /// <summary>Kinematic viscosity ν of the liquid (m²/s).</summary>
+        /// <summary>The liquid in this tank, or null to use <see cref="KinematicViscosity"/> directly.</summary>
+        public LiquidPreset Preset
+        {
+            get => _preset;
+            set => _preset = value;
+        }
+
+        /// <summary>
+        /// Kinematic viscosity ν of the liquid (m²/s): the preset's value when a preset is assigned. Setting it
+        /// changes the fallback used without a preset.
+        /// </summary>
         public float KinematicViscosity
         {
-            get => _kinematicViscosity;
+            get => _preset != null ? _preset.KinematicViscosity : _kinematicViscosity;
             set => _kinematicViscosity = ClampViscosity(value);
         }
 
         /// <summary>Damping ratio ζ currently in use (from viscosity).</summary>
-        public float DampingRatio => SloshMath.DampingRatioFromViscosity(_kinematicViscosity, _referenceDampingRatio);
+        public float DampingRatio => SloshMath.DampingRatioFromViscosity(KinematicViscosity, _referenceDampingRatio);
 
         /// <summary>Natural slosh frequency along the tank's X axis this frame (rad/s).</summary>
         public float NaturalFrequencyX { get; private set; }

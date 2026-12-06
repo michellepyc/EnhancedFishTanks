@@ -341,6 +341,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _fillLevel01: 0.8
+  _preset: {fileID: 11400000, guid: f651727ddc16e499ab7390e3f35a0fb4, type: 2}
+  _kinematicViscosity: 0.000001
+  _referenceDampingRatio: 0.03
+  _rotationCoupling: 0.5
+  _maxSlopeDegrees: 35
 --- !u!1 &6207218709568997503
 GameObject:
   m_ObjectHideFlags: 0

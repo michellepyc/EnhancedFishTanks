@@ -29,6 +29,9 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int SurfaceNormalId = Shader.PropertyToID("_SurfaceNormal");
         private static readonly int WorldToContainerId = Shader.PropertyToID("_WorldToContainer");
         private static readonly int BoxHalfExtentsId = Shader.PropertyToID("_BoxHalfExtents");
+        private static readonly int WaterColorId = Shader.PropertyToID("_WaterColor");
+        private static readonly int SurfaceColorId = Shader.PropertyToID("_SurfaceColor");
+        private static readonly int AbsorptionId = Shader.PropertyToID("_Absorption");
 
         [Tooltip("Renderer that draws the free surface (EnhancedFishtanks/LiquidSurface, back faces).")]
         [SerializeField]
@@ -40,9 +43,14 @@ namespace EnhancedFishtanks.Liquid
 
         private IWaterSurface _surface;
         private BoxTankVolume _box;
+        private LiquidSlosh _slosh;
         private Material _surfaceMaterial;
         private Material _bodyMaterial;
         private bool _hasLoggedInvalidValue;
+
+        // The preset (and its edit revision) last copied into the materials, to re-apply only on change.
+        private LiquidPreset _appliedPreset;
+        private int _appliedPresetRevision;
 
         /// <summary>The per-renderer material instance used for the surface (null before Awake).</summary>
         public Material SurfaceMaterial => _surfaceMaterial;
@@ -54,6 +62,8 @@ namespace EnhancedFishtanks.Liquid
         {
             _surface = GetComponentInParent<IWaterSurface>();
             _box = GetComponentInParent<BoxTankVolume>();
+            // Optional: supplies the liquid preset (colours, absorption). Without it the materials' own values stay.
+            _slosh = GetComponentInParent<LiquidSlosh>();
 
             string missing = _surfaceRenderer == null ? "Surface Renderer"
                 : _bodyRenderer == null ? "Body Renderer"
@@ -74,6 +84,46 @@ namespace EnhancedFishtanks.Liquid
             _bodyMaterial = new Material(_bodyRenderer.sharedMaterial) { name = _bodyRenderer.sharedMaterial.name + " (Instance)" };
             _surfaceRenderer.sharedMaterial = _surfaceMaterial;
             _bodyRenderer.sharedMaterial = _bodyMaterial;
+            ApplyPresetIfChanged();
+        }
+
+        /// <summary>
+        /// Copies the liquid preset's colours and absorption into both material instances when the preset has
+        /// been swapped or edited since the last copy. Non-finite values are skipped, never sent to the GPU.
+        /// </summary>
+        private void ApplyPresetIfChanged()
+        {
+            LiquidPreset preset = _slosh != null ? _slosh.Preset : null;
+            if (preset == null || (preset == _appliedPreset && preset.Revision == _appliedPresetRevision))
+            {
+                return;
+            }
+
+            _appliedPreset = preset;
+            _appliedPresetRevision = preset.Revision;
+
+            Color water = preset.WaterColor;
+            Color surface = preset.SurfaceColor;
+            float absorption = preset.Absorption;
+            if (!IsFinite(water) || !IsFinite(surface) || !float.IsFinite(absorption))
+            {
+                return;
+            }
+
+            ApplyLook(_surfaceMaterial, water, surface, absorption);
+            ApplyLook(_bodyMaterial, water, surface, absorption);
+        }
+
+        private static void ApplyLook(Material material, Color water, Color surface, float absorption)
+        {
+            material.SetColor(WaterColorId, water);
+            material.SetColor(SurfaceColorId, surface);
+            material.SetFloat(AbsorptionId, absorption);
+        }
+
+        private static bool IsFinite(Color c)
+        {
+            return float.IsFinite(c.r) && float.IsFinite(c.g) && float.IsFinite(c.b) && float.IsFinite(c.a);
         }
 
         private void OnDestroy()
@@ -91,6 +141,9 @@ namespace EnhancedFishtanks.Liquid
 
         private void Update()
         {
+            // Cheap reference/integer comparison every frame; the materials are only touched on change.
+            ApplyPresetIfChanged();
+
             Transform container = _box.transform;
             Vector3 containerPosition = container.position;
             Quaternion containerRotation = container.rotation;

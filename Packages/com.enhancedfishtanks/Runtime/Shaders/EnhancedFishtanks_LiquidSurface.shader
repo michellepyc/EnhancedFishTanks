@@ -1,0 +1,119 @@
+// Liquid surface: the free surface seen from above.
+// Draws the BACK faces of the closed liquid mesh. For each, it intersects the camera ray with the mean surface plane
+// and shades the hit point X only if X lies inside the container, so the surface never shows through the side walls
+// (the classic artifact of the plain back-face trick). X's depth is written so opaque objects sort against the real
+// surface. Shared math: LiquidCommon.hlsl.
+Shader "EnhancedFishtanks/LiquidSurface"
+{
+    Properties
+    {
+        _WaterColor ("Water Color", Color) = (0.16, 0.48, 0.52, 0.92)
+        _SurfaceColor ("Surface Color", Color) = (0.75, 0.92, 0.95, 0.55)
+        _Absorption ("Absorption (1/m)", Range(0, 20)) = 1.5
+        _FresnelPower ("Fresnel Power", Range(0.5, 8)) = 4
+        [HideInInspector] _SurfacePoint ("Surface Point", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _SurfaceNormal ("Surface Normal", Vector) = (0, 1, 0, 0)
+        [HideInInspector] _BoxHalfExtents ("Box Half Extents", Vector) = (0.5, 0.3, 0.25, 0)
+    }
+
+    SubShader
+    {
+        Tags
+        {
+            "RenderPipeline" = "UniversalPipeline"
+            "RenderType" = "Transparent"
+            "Queue" = "Transparent-2"
+            "IgnoreProjector" = "True"
+        }
+
+        Pass
+        {
+            Name "LiquidSurface"
+            Tags { "LightMode" = "UniversalForward" }
+
+            Cull Front
+            ZWrite Off
+            ZTest LEqual
+            Blend SrcAlpha OneMinusSrcAlpha
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex LiquidVertex
+            #pragma fragment SurfaceFragment
+
+            #include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidCommon.hlsl"
+
+            half4 SurfaceFragment(LiquidVaryings input, out float outputDepth : SV_Depth) : SV_Target
+            {
+                outputDepth = input.positionCS.z;
+                if (!LiquidIsConfigured())
+                {
+                    discard;
+                }
+
+                float3 cameraWS = GetCameraPositionWS();
+                float3 normalWS = _SurfaceNormal.xyz;
+
+                // 1. From on or below the plane the surface is not visible from above; the body pass covers
+                //    underwater views.
+                float cameraHeight = HeightAboveSurface(cameraWS);
+                if (cameraHeight <= 0.0)
+                {
+                    discard;
+                }
+
+                // 2. Ray C -> B (back-face fragment) against the plane: t = −height(C) / (r · n).
+                //    The hit must lie between the camera and the back face.
+                float3 toBackFace = input.positionWS - cameraWS;
+                float backFaceDistance = length(toBackFace);
+                float3 rayWS = toBackFace / max(backFaceDistance, 1e-6);
+                float rate = dot(rayWS, normalWS);
+                if (rate >= -1e-6)
+                {
+                    discard; // parallel to the plane or moving away from it
+                }
+
+                float t = -cameraHeight / rate;
+                if (t <= 0.0 || t >= backFaceDistance)
+                {
+                    discard;
+                }
+
+                // 3. The hit must be inside the container; otherwise this ray crosses the plane outside the glass and
+                //    the "surface" would appear through a side wall.
+                float3 hitWS = cameraWS + rayWS * t;
+                if (!BoxContains(ToContainerPoint(hitWS), _BoxHalfExtents.xyz))
+                {
+                    discard;
+                }
+
+                // 4. Depth of the real surface point, so opaque objects above the water hide it correctly.
+                float4 hitCS = TransformWorldToHClip(hitWS);
+                outputDepth = hitCS.z / hitCS.w;
+
+                // 5. Liquid below the surface along the ray, until the back face (where the ray leaves the convex
+                //    container) or the nearest opaque object, whichever comes first.
+                float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                float thickness = min(backFaceDistance, SceneDistanceAlongRay(screenUV, rayWS)) - t;
+                half bodyAlpha = LiquidOpacity(thickness) * _WaterColor.a;
+
+                // Surface tint grows towards grazing angles (fresnel); a Blinn-Phong highlight from the main light
+                // makes the flat surface readable.
+                float3 viewWS = -rayWS;
+                half fresnel = FresnelWeight(normalWS, viewWS);
+                half surfaceMix = saturate(_SurfaceColor.a * (0.35 + 0.65 * fresnel));
+                Light mainLight = GetMainLight();
+                float3 halfVector = normalize(mainLight.direction + viewWS);
+                half highlight = (half)(pow(saturate(dot(normalWS, halfVector)), 200.0) * 0.8);
+
+                half3 color = lerp(LitWaterColor(normalWS), _SurfaceColor.rgb, surfaceMix) +
+                              highlight * mainLight.color;
+                half alpha = saturate(max(bodyAlpha, surfaceMix) + highlight);
+                return half4(color, alpha);
+            }
+            ENDHLSL
+        }
+    }
+
+    FallBack Off
+}

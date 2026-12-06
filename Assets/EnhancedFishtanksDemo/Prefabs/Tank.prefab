@@ -131,7 +131,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1789493798470428172}
-  m_Enabled: 0
+  m_Enabled: 1
   m_CastShadows: 0
   m_ReceiveShadows: 0
   m_DynamicOccludee: 1
@@ -144,7 +144,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 0}
+  - {fileID: 2100000, guid: 05fee57393a0e4560a4772b92f97e603, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -212,6 +212,7 @@ GameObject:
   - component: {fileID: 4393626150722166977}
   - component: {fileID: 5647519194016089226}
   - component: {fileID: 6406244434511365957}
+  - component: {fileID: 8546703161836775045}
   m_Layer: 0
   m_Name: Tank
   m_TagString: Untagged
@@ -312,6 +313,19 @@ MonoBehaviour:
   - {fileID: 3578468103760848061}
   _glassMeshFilter: {fileID: 5705472916681479058}
   _pickProxy: {fileID: 4247229096869689932}
+--- !u!114 &8546703161836775045
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5076179291355924444}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5fceebd35afcd4ac98248954e819c660, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _fillLevel01: 0.8
 --- !u!1 &6207218709568997503
 GameObject:
   m_ObjectHideFlags: 0
@@ -360,7 +374,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 6207218709568997503}
-  m_Enabled: 0
+  m_Enabled: 1
   m_CastShadows: 0
   m_ReceiveShadows: 0
   m_DynamicOccludee: 1
@@ -373,7 +387,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 0}
+  - {fileID: 2100000, guid: 686beea4deaab4f4eaedce64390cad54, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

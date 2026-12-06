@@ -1,0 +1,83 @@
+// Liquid body: the water seen through the container walls.
+// Draws the FRONT faces of the closed liquid mesh, discards everything above the mean surface plane, and makes each
+// fragment as opaque as the liquid the view ray crosses behind it (Beer–Lambert). Shared math: LiquidCommon.hlsl.
+Shader "EnhancedFishtanks/LiquidBody"
+{
+    Properties
+    {
+        _WaterColor ("Water Color", Color) = (0.16, 0.48, 0.52, 0.92)
+        _SurfaceColor ("Surface Color", Color) = (0.75, 0.92, 0.95, 0.55)
+        _Absorption ("Absorption (1/m)", Range(0, 20)) = 1.5
+        _FresnelPower ("Fresnel Power", Range(0.5, 8)) = 4
+        [HideInInspector] _SurfacePoint ("Surface Point", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _SurfaceNormal ("Surface Normal", Vector) = (0, 1, 0, 0)
+        [HideInInspector] _BoxHalfExtents ("Box Half Extents", Vector) = (0.5, 0.3, 0.25, 0)
+    }
+
+    SubShader
+    {
+        Tags
+        {
+            "RenderPipeline" = "UniversalPipeline"
+            "RenderType" = "Transparent"
+            "Queue" = "Transparent-1"
+            "IgnoreProjector" = "True"
+        }
+
+        Pass
+        {
+            Name "LiquidBody"
+            Tags { "LightMode" = "UniversalForward" }
+
+            Cull Back
+            ZWrite Off
+            ZTest LEqual
+            Blend SrcAlpha OneMinusSrcAlpha
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex LiquidVertex
+            #pragma fragment BodyFragment
+
+            #include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidCommon.hlsl"
+
+            half4 BodyFragment(LiquidVaryings input) : SV_Target
+            {
+                if (!LiquidIsConfigured())
+                {
+                    discard;
+                }
+
+                float3 fragmentWS = input.positionWS;
+
+                // 1. Nothing is drawn above the surface: there is no liquid there.
+                clip(-HeightAboveSurface(fragmentWS));
+
+                float3 cameraWS = GetCameraPositionWS();
+                float3 toFragment = fragmentWS - cameraWS;
+                float fragmentDistance = length(toFragment);
+                float3 rayWS = toFragment / max(fragmentDistance, 1e-6);
+                float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
+
+                // 2. Length of liquid behind this point along the view ray: the shortest of
+                //    - the distance to the far wall (the ray leaves the container),
+                //    - the distance to the nearest opaque object (fish, decorations, the room behind),
+                //    - the distance up to the surface, if the ray rises through it.
+                float thickness = BoxExitDistance(ToContainerPoint(fragmentWS), ToContainerDirection(rayWS),
+                    _BoxHalfExtents.xyz);
+                thickness = min(thickness, SceneDistanceAlongRay(screenUV, rayWS) - fragmentDistance);
+                thickness = min(thickness, DistanceToSurfaceFromBelow(fragmentWS, rayWS));
+
+                // 3. Beer–Lambert opacity, lit colour and a fresnel rim towards the surface tint.
+                half alpha = LiquidOpacity(thickness) * _WaterColor.a;
+                float3 normalWS = normalize(input.normalWS);
+                half fresnel = FresnelWeight(normalWS, -rayWS);
+                half3 color = lerp(LitWaterColor(normalWS), _SurfaceColor.rgb, 0.5 * fresnel);
+                return half4(color, saturate(alpha));
+            }
+            ENDHLSL
+        }
+    }
+
+    FallBack Off
+}

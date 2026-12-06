@@ -95,6 +95,40 @@ namespace EnhancedFishtanks
                 (float)(random.NextDouble() * 2.0 - 1.0) * allowed.z);
         }
 
+        /// <summary>
+        /// Half of the vertical (world up) extent of a box with the given orientation: the height from its centre
+        /// to its highest corner.
+        /// </summary>
+        /// <remarks>
+        /// Projecting the eight corners c = Σ ±hᵢ·aᵢ onto up gives heights Σ ±hᵢ·(aᵢ·up); the largest is
+        /// Σ hᵢ·|aᵢ·up|, where aᵢ are the box's local axes in world space. No corner loop needed.
+        /// </remarks>
+        /// <param name="rotation">World rotation of the box.</param>
+        /// <param name="halfExtents">Half size along each local axis (metres).</param>
+        public static float BoxVerticalHalfExtent(Quaternion rotation, Vector3 halfExtents)
+        {
+            // (aᵢ · up) is the y component of each rotated local axis.
+            float xUp = (rotation * Vector3.right).y;
+            float yUp = (rotation * Vector3.up).y;
+            float zUp = (rotation * Vector3.forward).y;
+            return Mathf.Abs(xUp) * halfExtents.x + Mathf.Abs(yUp) * halfExtents.y + Mathf.Abs(zUp) * halfExtents.z;
+        }
+
+        /// <summary>
+        /// World height of a fill level between a container's lowest and highest points:
+        /// min + fill·(max − min), with min/max = centre height ∓ vertical half extent.
+        /// </summary>
+        /// <param name="centerHeight">World height (y) of the container centre.</param>
+        /// <param name="verticalHalfExtent">Distance from the centre to the highest point (see
+        /// <see cref="BoxVerticalHalfExtent"/>).</param>
+        /// <param name="fillLevel01">Fill fraction, clamped to [0, 1].</param>
+        public static float FillHeight(float centerHeight, float verticalHalfExtent, float fillLevel01)
+        {
+            float min = centerHeight - verticalHalfExtent;
+            float max = centerHeight + verticalHalfExtent;
+            return min + Mathf.Clamp01(fillLevel01) * (max - min);
+        }
+
         /// <summary>Half extents reduced by a (non-negative) margin, never below zero.</summary>
         public static Vector3 ShrunkHalfExtents(Vector3 halfExtents, float margin)
         {

@@ -77,10 +77,9 @@ namespace EnhancedFishtanks.Tests
                 Assert.IsTrue(float.IsFinite(slosh.SlopeX) && float.IsFinite(slosh.SlopeZ), "NaN slope");
                 // The soft clamp keeps the tilt below the 20° default limit.
                 Assert.That(Vector3.Angle(Vector3.up, normal), Is.LessThan(20f));
-                // And the surface never leaves the default 1.0 × 0.6 × 0.5 m tank: at 80 % fill the highest corner
-                // may rise at most 0.12 m (to the top) above the mean level.
-                float rise = Mathf.Abs(slosh.SlopeX) * 0.5f + Mathf.Abs(slosh.SlopeZ) * 0.25f;
-                Assert.That(rise, Is.LessThanOrEqualTo(0.12f + 1e-5f));
+                // And the surface never leaves the default 1.0 × 0.6 × 0.5 m tank: at 80 % fill it may rise at most
+                // 0.12 m (to the top) above the rest level anywhere.
+                Assert.That(slosh.PeakSurfaceRise, Is.LessThanOrEqualTo(0.12f + 1e-5f));
             }
         }
 
@@ -144,6 +143,88 @@ namespace EnhancedFishtanks.Tests
             }
 
             Assert.That(oilLate, Is.LessThan(0.5f * waterLate), $"oil {oilLate:F4} vs water {waterLate:F4}");
+        }
+
+        [UnityTest]
+        public IEnumerator LiftingTheTank_StiffensTheSlosh()
+        {
+            (LiquidSlosh slosh, ScriptedTankMotion motion) =
+                CreateTank(Vector3.zero, SloshMath.WaterKinematicViscosity);
+            motion.enabled = false;
+            float restFrequency = slosh.NaturalFrequencyX;
+
+            // y(t) = ½·a·t² upwards with a = 5 m/s², driven before the motion is measured (as the drag controller
+            // would): the liquid feels g + a.
+            const float lift = 5f;
+            var driver = slosh.gameObject.AddComponent<UpwardDriver>();
+            driver.Acceleration = lift;
+            float start = Time.time;
+            while (Time.time - start < 0.6f)
+            {
+                yield return null;
+            }
+
+            float expected = restFrequency * Mathf.Sqrt((SloshMath.Gravity + lift) / SloshMath.Gravity);
+            Assert.AreEqual(SloshMath.Gravity + lift, slosh.EffectiveGravity, 0.05f * lift);
+            Assert.AreEqual(expected, slosh.NaturalFrequencyX, 0.02f * expected);
+        }
+
+        [UnityTest]
+        public IEnumerator SharpJerk_ExcitesShortWaves_SlowSwayDoesNot()
+        {
+            // The same total displacement two ways: a 0.12 s jerk and a 1.5 s sway. Only the jerk has enough
+            // high-frequency content to excite mode 3 strongly relative to mode 1 (an offline run of the same
+            // equations gives peak ratios of about 0.30 and 0.10; a slow sway still carries ~1/9 from the
+            // quasi-static shape).
+            (LiquidSlosh jerked, ScriptedTankMotion jerk) = CreateTank(new Vector3(-2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+            (LiquidSlosh swayed, ScriptedTankMotion sway) = CreateTank(new Vector3(2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+            jerk.ImpulseDisplacement = new Vector3(0.03f, 0f, 0f);
+            jerk.ImpulseDuration = 0.12f;
+            sway.ImpulseDisplacement = new Vector3(0.03f, 0f, 0f);
+            sway.ImpulseDuration = 1.5f;
+            jerk.Play();
+            sway.Play();
+
+            // Peak amplitudes over the run (an instantaneous ratio would spike whenever mode 1 crosses zero).
+            Vector2 jerkPeaks = Vector2.zero;
+            Vector2 swayPeaks = Vector2.zero;
+            float start = Time.time;
+            while (Time.time - start < 2f)
+            {
+                yield return null;
+                jerkPeaks = Vector2.Max(jerkPeaks, FirstAndThirdMode(jerked));
+                swayPeaks = Vector2.Max(swayPeaks, FirstAndThirdMode(swayed));
+            }
+
+            float jerkRatio = jerkPeaks.y / jerkPeaks.x;
+            float swayRatio = swayPeaks.y / swayPeaks.x;
+            Assert.That(jerkRatio, Is.GreaterThan(2f * swayRatio), $"jerk {jerkRatio:F3} vs sway {swayRatio:F3}");
+        }
+
+        private static Vector2 FirstAndThirdMode(LiquidSlosh slosh)
+        {
+            Vector4 modes = slosh.ModeAmplitudesX;
+            return new Vector2(Mathf.Abs(modes.x), Mathf.Abs(modes.y));
+        }
+
+        /// <summary>Moves its transform upwards with constant acceleration, before motion is measured.</summary>
+        [DefaultExecutionOrder(-300)]
+        private sealed class UpwardDriver : MonoBehaviour
+        {
+            public float Acceleration;
+            private float _elapsed;
+            private Vector3 _start;
+
+            private void Start()
+            {
+                _start = transform.position;
+            }
+
+            private void Update()
+            {
+                _elapsed += Time.deltaTime;
+                transform.position = _start + Vector3.up * (0.5f * Acceleration * _elapsed * _elapsed);
+            }
         }
 
         [UnityTest]

@@ -29,7 +29,8 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int SurfaceNormalId = Shader.PropertyToID("_SurfaceNormal");
         private static readonly int WorldToContainerId = Shader.PropertyToID("_WorldToContainer");
         private static readonly int BoxHalfExtentsId = Shader.PropertyToID("_BoxHalfExtents");
-        private static readonly int SurfaceSlopesId = Shader.PropertyToID("_SurfaceSlopes");
+        private static readonly int ModesXId = Shader.PropertyToID("_ModesX");
+        private static readonly int ModesZId = Shader.PropertyToID("_ModesZ");
         private static readonly int WaterColorId = Shader.PropertyToID("_WaterColor");
         private static readonly int SurfaceColorId = Shader.PropertyToID("_SurfaceColor");
         private static readonly int AbsorptionId = Shader.PropertyToID("_Absorption");
@@ -149,10 +150,33 @@ namespace EnhancedFishtanks.Liquid
             Vector3 containerPosition = container.position;
             Quaternion containerRotation = container.rotation;
 
-            Plane plane = _surface.SurfacePlane;
-            Vector3 normal = plane.normal;
-            // Any point on the plane defines it; the one above the container centre is the natural choice.
-            Vector3 point = plane.ClosestPointOnPlane(containerPosition);
+            // With a LiquidSlosh the shaders draw its modal surface about the level rest plane through the fill
+            // point. Any other IWaterSurface is drawn as its (flat) plane.
+            Vector3 normal;
+            Vector3 point;
+            Vector4 modesX = Vector4.zero;
+            Vector4 modesZ = Vector4.zero;
+            if (_slosh != null)
+            {
+                normal = Vector3.up;
+                point = _slosh.SurfacePoint;
+                modesX = _slosh.ModeAmplitudesX;
+                modesZ = _slosh.ModeAmplitudesZ;
+            }
+            else
+            {
+                Plane plane = _surface.SurfacePlane;
+                normal = plane.normal;
+                // Any point on the plane defines it; the one above the container centre is the natural choice.
+                point = plane.ClosestPointOnPlane(containerPosition);
+            }
+
+            if (!MotionMath.IsFinite(modesX) || !MotionMath.IsFinite(modesZ))
+            {
+                // A bad mode amplitude must never reach the GPU; draw the rest plane instead.
+                modesX = Vector4.zero;
+                modesZ = Vector4.zero;
+            }
 
             if (!MotionMath.IsFinite(normal) || normal.sqrMagnitude < 0.25f || !MotionMath.IsFinite(point) ||
                 !MotionMath.IsFinite(containerPosition) || !IsFinite(containerRotation))
@@ -183,26 +207,19 @@ namespace EnhancedFishtanks.Liquid
             Vector4 surfacePoint = point;
             Vector4 surfaceNormal = normal.normalized;
 
-            // Slopes shape the curved first-mode surface around the mean plane. Without a LiquidSlosh (or with a
-            // non-finite value) the surface is drawn flat.
-            Vector4 slopes = Vector4.zero;
-            if (_slosh != null && float.IsFinite(_slosh.SlopeX) && float.IsFinite(_slosh.SlopeZ))
-            {
-                slopes = new Vector4(_slosh.SlopeX, _slosh.SlopeZ, 0f, 0f);
-            }
-
-            Apply(_surfaceMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, slopes);
-            Apply(_bodyMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, slopes);
+            Apply(_surfaceMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, modesX, modesZ);
+            Apply(_bodyMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, modesX, modesZ);
         }
 
         private static void Apply(Material material, Vector4 surfacePoint, Vector4 surfaceNormal,
-            Matrix4x4 worldToContainer, Vector4 halfExtents, Vector4 slopes)
+            Matrix4x4 worldToContainer, Vector4 halfExtents, Vector4 modesX, Vector4 modesZ)
         {
             material.SetVector(SurfacePointId, surfacePoint);
             material.SetVector(SurfaceNormalId, surfaceNormal);
             material.SetMatrix(WorldToContainerId, worldToContainer);
             material.SetVector(BoxHalfExtentsId, halfExtents);
-            material.SetVector(SurfaceSlopesId, slopes);
+            material.SetVector(ModesXId, modesX);
+            material.SetVector(ModesZId, modesZ);
         }
 
         private static bool IsFinite(Quaternion q)

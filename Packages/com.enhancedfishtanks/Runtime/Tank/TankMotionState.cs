@@ -87,6 +87,17 @@ namespace EnhancedFishtanks.Tank
         /// <inheritdoc />
         public float Agitation { get; private set; }
 
+        /// <summary>
+        /// Unfiltered change of <see cref="LinearVelocity"/> measured this frame (m/s), or zero when no new sample
+        /// was taken this frame. Summed over frames it is exactly the total change in velocity, so dividing by the
+        /// frame time gives an acceleration that loses no impulse and adds no filter lag (used to drive the slosh).
+        /// Not part of <see cref="ITankMotionSource"/>.
+        /// </summary>
+        public Vector3 LinearVelocityChange { get; private set; }
+
+        /// <summary>Unfiltered change of <see cref="AngularVelocity"/> measured this frame (rad/s), or zero.</summary>
+        public Vector3 AngularVelocityChange { get; private set; }
+
         /// <summary>The transform whose position and rotation are measured.</summary>
         public Transform MeasurementPoint => _measurementPoint != null ? _measurementPoint : transform;
 
@@ -121,6 +132,8 @@ namespace EnhancedFishtanks.Tank
             AngularVelocity = Vector3.zero;
             AngularAcceleration = Vector3.zero;
             Agitation = 0f;
+            LinearVelocityChange = Vector3.zero;
+            AngularVelocityChange = Vector3.zero;
             MotionReset?.Invoke(this);
         }
 
@@ -132,6 +145,10 @@ namespace EnhancedFishtanks.Tank
 
         private void Update()
         {
+            // Velocity changes describe this frame only; they stay zero unless a new sample is taken below.
+            LinearVelocityChange = Vector3.zero;
+            AngularVelocityChange = Vector3.zero;
+
             float deltaTime = Time.deltaTime;
             if (!(deltaTime > 0f))
             {
@@ -214,6 +231,13 @@ namespace EnhancedFishtanks.Tank
                 ResetMotion();
                 return;
             }
+
+            // Exact velocity change since the previous sample. On the first sample with a velocity (history 2 just
+            // reached) there is no earlier velocity to compare with, so no change is reported: a tank that is already
+            // moving when enabled must not register a jolt.
+            bool hadPreviousVelocity = _previousSampleInterval > 0f;
+            LinearVelocityChange = hadPreviousVelocity ? velocity - _previousVelocity : Vector3.zero;
+            AngularVelocityChange = hadPreviousVelocity ? angularVelocity - _previousAngularVelocity : Vector3.zero;
 
             LinearVelocity = velocity;
             AngularVelocity = angularVelocity;

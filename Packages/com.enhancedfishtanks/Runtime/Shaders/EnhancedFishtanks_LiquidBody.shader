@@ -12,7 +12,8 @@ Shader "EnhancedFishtanks/LiquidBody"
         [HideInInspector] _SurfacePoint ("Surface Point", Vector) = (0, 0, 0, 0)
         [HideInInspector] _SurfaceNormal ("Surface Normal", Vector) = (0, 1, 0, 0)
         [HideInInspector] _BoxHalfExtents ("Box Half Extents", Vector) = (0.5, 0.3, 0.25, 0)
-        [HideInInspector] _SurfaceSlopes ("Surface Slopes", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _ModesX ("Slosh Modes X", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _ModesZ ("Slosh Modes Z", Vector) = (0, 0, 0, 0)
     }
 
     SubShader

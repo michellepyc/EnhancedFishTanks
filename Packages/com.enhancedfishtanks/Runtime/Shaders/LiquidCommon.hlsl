@@ -20,11 +20,12 @@
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
 CBUFFER_START(UnityPerMaterial)
-    float4 _SurfacePoint;       // xyz: a point on the mean surface plane
-    float4 _SurfaceNormal;      // xyz: unit plane normal, pointing out of the liquid
+    float4 _SurfacePoint;       // xyz: a point on the rest surface plane (the fill level)
+    float4 _SurfaceNormal;      // xyz: unit normal of the rest plane, pointing out of the liquid (world up)
     float4x4 _WorldToContainer; // world -> container space (rotation and translation only)
     float4 _BoxHalfExtents;     // xyz: inner half size (m); w: 1 once the renderer has set the per-frame values
-    float4 _SurfaceSlopes;      // x, y: mean surface slopes along the container's X and Z axes (dimensionless)
+    float4 _ModesX;             // amplitudes (m) of the sloshing modes m = 1, 3, 5, 7 along the container's X axis
+    float4 _ModesZ;             // amplitudes (m) of the sloshing modes n = 1, 3, 5, 7 along the container's Z axis
     half4 _WaterColor;          // rgb: body colour; a: maximum opacity
     half4 _SurfaceColor;        // rgb: surface tint; a: strength of the surface tint
     float _Absorption;          // σ, absorption coefficient (1/m)
@@ -79,22 +80,30 @@ float3 ToContainerDirection(float3 directionWS)
     return mul((float3x3)_WorldToContainer, directionWS);
 }
 
-// Height of the curved first-mode surface above the mean plane at this point (m).
-// A rectangular tank's first sloshing mode has the shape η ∝ sin(πx/L) (Dodge 2000), not a straight line; with the
-// amplitude chosen to meet the walls at the plane's heights, the offset from the plane along each axis is
-//   δ(x) = s·(h·sin(πx/(2h)) − x),   h = half length
-// It is zero at the centre and the walls, adds no volume, and outside the container (x clamped) it is zero, so the
-// surface there is the plane. Mirrors SloshMath.FirstModeOffset.
+// Mode numbers of the four simulated modes per axis (only odd modes respond to horizontal shaking).
+static const float4 LiquidModeNumbers = float4(1.0, 3.0, 5.0, 7.0);
+
+// Phases mπ(x + L/2)/L of the four modes along one axis, with x clamped to the container (L = 2·halfLength).
+float4 ModePhases(float coordinate, float halfLength)
+{
+    float q = clamp(coordinate, -halfLength, halfLength);
+    return LiquidModeNumbers * PI * (q + halfLength) / (2.0 * halfLength);
+}
+
+// Height of the sloshing surface above the rest plane at this point (m): a sum of linear tank modes,
+//   η = Σ βₘ·cos(mπ(x + L/2)/L) + Σ βₙ·cos(nπ(z + W/2)/W)
+// (Faltinsen & Timokha 2009). Each mode integrates to zero over the tank, so the surface holds the same volume.
+// Mirrors LiquidSlosh.SurfaceHeightOffset.
 float SurfaceOffset(float3 positionWS)
 {
     float2 halfLength = max(_BoxHalfExtents.xz, 1e-4);
-    float2 q = clamp(ToContainerPoint(positionWS).xz, -halfLength, halfLength);
-    float2 offset = _SurfaceSlopes.xy * (halfLength * sin(0.5 * PI * q / halfLength) - q);
-    return offset.x + offset.y;
+    float3 pointCS = ToContainerPoint(positionWS);
+    return dot(_ModesX, cos(ModePhases(pointCS.x, halfLength.x))) +
+           dot(_ModesZ, cos(ModePhases(pointCS.z, halfLength.y)));
 }
 
 // Signed height of a point above the liquid's free surface (m): positive in the air, negative in the liquid.
-// Measured along the mean normal from the mean plane, minus the curved first-mode offset.
+// Measured along the rest-plane normal, minus the modal surface height.
 float HeightAboveSurface(float3 positionWS)
 {
     return dot(positionWS - _SurfacePoint.xyz, _SurfaceNormal.xyz) - SurfaceOffset(positionWS);
@@ -120,24 +129,26 @@ bool BoxContains(float3 pointCS, float3 halfExtents)
     return all(abs(pointCS) <= halfExtents + 1e-4);
 }
 
-// Normal of the curved free surface at a point on it (world space, unit length).
-// Tilting the mean normal by the offset's gradient: n' = normalize(n − x̂·∂δ/∂x − ẑ·∂δ/∂z), with
-// ∂δ/∂x = s·((π/2)·cos(πx/(2h)) − 1), and x̂, ẑ the container's axes in world space (rows of the world-to-container
-// rotation).
+// Normal of the sloshing surface at a point on it (world space, unit length).
+// Tilting the rest normal by the surface gradient: n' = normalize(n − x̂·∂η/∂x − ẑ·∂η/∂z), with
+// ∂η/∂x = −Σ βₘ·(mπ/L)·sin(mπ(x + L/2)/L), and x̂, ẑ the container's axes in world space (rows of the
+// world-to-container rotation).
 float3 SurfaceNormalAt(float3 positionWS)
 {
     float2 halfLength = max(_BoxHalfExtents.xz, 1e-4);
-    float2 q = clamp(ToContainerPoint(positionWS).xz, -halfLength, halfLength);
-    float2 gradient = _SurfaceSlopes.xy * (0.5 * PI * cos(0.5 * PI * q / halfLength) - 1.0);
+    float3 pointCS = ToContainerPoint(positionWS);
+    float2 gradient;
+    gradient.x = -dot(_ModesX, LiquidModeNumbers * PI / (2.0 * halfLength.x) * sin(ModePhases(pointCS.x, halfLength.x)));
+    gradient.y = -dot(_ModesZ, LiquidModeNumbers * PI / (2.0 * halfLength.y) * sin(ModePhases(pointCS.z, halfLength.y)));
     float3 axisXWS = _WorldToContainer[0].xyz;
     float3 axisZWS = _WorldToContainer[2].xyz;
     return normalize(_SurfaceNormal.xyz - axisXWS * gradient.x - axisZWS * gradient.y);
 }
 
-// Distance along a ray to the curved free surface, starting from a first guess t (normally the hit with the mean
+// Distance along a ray to the sloshing surface, starting from a first guess t (normally the hit with the rest
 // plane). Fixed-point (Newton-like) refinement: t ← t − f(t) / (d · n), where f is HeightAboveSurface along the ray
-// and d · n its slope ignoring the small curvature term. The offset is small and smooth, so a few steps converge
-// for all but grazing rays, where the plane hit is already a close answer.
+// and d · n its slope ignoring the surface's own gradient. The surface is gently sloped (soft-limited to the max
+// tilt), so a few steps converge for all but grazing rays, where the plane hit is already a close answer.
 float RefineSurfaceHit(float3 originWS, float3 directionWS, float t)
 {
     float rate = dot(directionWS, _SurfaceNormal.xyz);
@@ -147,7 +158,7 @@ float RefineSurfaceHit(float3 originWS, float3 directionWS, float t)
     }
 
     [unroll]
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 6; i++)
     {
         t -= HeightAboveSurface(originWS + directionWS * t) / rate;
     }

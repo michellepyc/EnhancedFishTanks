@@ -119,6 +119,12 @@ namespace EnhancedFishtanks
             return float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
         }
 
+        /// <summary>True when every component of <paramref name="v"/> is a finite number (not NaN or ±∞).</summary>
+        public static bool IsFinite(Vector4 v)
+        {
+            return float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z) && float.IsFinite(v.w);
+        }
+
         /// <summary>
         /// Unit-length copy of <paramref name="q"/>; identity if <paramref name="q"/> is zero or not finite.
         /// </summary>

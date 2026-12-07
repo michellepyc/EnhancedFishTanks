@@ -3,42 +3,45 @@ using UnityEngine;
 namespace EnhancedFishtanks
 {
     /// <summary>
-    /// State of one sloshing axis: the slope of the mean free surface along that axis and its rate of change.
+    /// State of one sloshing mode: its amplitude and the amplitude's rate of change.
     /// </summary>
     /// <remarks>
-    /// The slope s is dimensionless (rise over run, i.e. tan of the surface tilt angle). Positive s means the
-    /// surface rises towards the axis' positive direction.
+    /// For a rectangular tank the amplitude β is in metres (the mode's surface height at the wall). The same
+    /// oscillator is used for any linear mode.
     /// </remarks>
-    public struct SloshAxisState
+    public struct SloshModeState
     {
-        /// <summary>Surface slope along the axis (dimensionless).</summary>
-        public float Slope;
+        /// <summary>Mode amplitude β (m).</summary>
+        public float Amplitude;
 
-        /// <summary>Rate of change of the slope (1/s).</summary>
-        public float SlopeRate;
+        /// <summary>Rate of change of the amplitude (m/s).</summary>
+        public float Rate;
 
         /// <summary>True when both values are finite numbers.</summary>
-        public bool IsFinite => float.IsFinite(Slope) && float.IsFinite(SlopeRate);
+        public bool IsFinite => float.IsFinite(Amplitude) && float.IsFinite(Rate);
     }
 
     /// <summary>
-    /// Pure math for the liquid slosh model: an equivalent mechanical model of the first sloshing mode, applied
-    /// independently on a container's two horizontal axes.
+    /// Pure math for the liquid slosh model: linear sloshing modes of a container, each a damped oscillator driven
+    /// by the container's motion.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Model (after Dodge 2000, "The New Dynamic Behavior of Liquids in Moving Containers", SwRI): the first
-    /// antisymmetric sloshing mode behaves like a damped oscillator driven by the container's horizontal
-    /// acceleration a. Written for the surface slope s:
+    /// Linear potential-flow theory (Faltinsen &amp; Timokha 2009; Dodge 2000) writes the free surface of liquid in
+    /// a rectangular tank of length L as a sum of standing-wave modes, η(x, t) = Σ βₘ(t)·ψₘ(x), with
+    /// ψₘ(x) = cos(mπ(x + L/2)/L), wavenumber kₘ = mπ/L and natural frequency ωₘ² = g·kₘ·tanh(kₘh). When the tank
+    /// accelerates horizontally with a(t), each mode obeys
     /// </para>
-    /// <para>  s̈ + 2ζω ṡ + ω² s = −(ω²/g) · a</para>
+    /// <para>  β̈ₘ + 2ζₘωₘ β̇ₘ + ωₘ² βₘ = Qₘ · a,   Qₘ = kₘ tanh(kₘh) · xₘ,</para>
     /// <para>
-    /// Under constant acceleration this settles at s = −a/g, the quasi-static tilt of liquid in an accelerating
-    /// container (the surface lies perpendicular to the effective gravity g − a).
+    /// where −xₘ is the projection of x onto ψₘ (xₘ = 4L/(m²π²) for odd m, 0 for even m), so only the odd,
+    /// antisymmetric modes respond. Under constant acceleration all modes together settle on the quasi-static
+    /// tilted plane η = −(a/g)·x, because the projections sum to x.
     /// </para>
     /// <para>
     /// <c>LiquidSlosh</c> owns the per-tank state and calls these functions each frame; keeping them static and
-    /// free of Unity objects lets EditMode tests check frequencies, steady state, decay and frame-rate independence.
+    /// free of Unity objects lets EditMode tests check frequencies, steady state, decay, damping formulas and
+    /// frame-rate independence.
     /// </para>
     /// </remarks>
     public static class SloshMath
@@ -46,7 +49,7 @@ namespace EnhancedFishtanks
         /// <summary>Standard gravity, m/s².</summary>
         public const float Gravity = 9.81f;
 
-        /// <summary>Kinematic viscosity of water at about 20 °C, m²/s (reference for the damping scaling).</summary>
+        /// <summary>Kinematic viscosity of water at about 20 °C, m²/s.</summary>
         public const float WaterKinematicViscosity = 1.0e-6f;
 
         /// <summary>
@@ -65,40 +68,154 @@ namespace EnhancedFishtanks
         public const float MaximumSubstep = 1f / 240f;
 
         /// <summary>
-        /// Natural angular frequency (rad/s) of the first sloshing mode along an axis of a rectangular tank.
+        /// Number of modes simulated per horizontal axis of a rectangular tank: the odd modes m = 1, 3, 5, 7.
+        /// Four modes capture 99.99 % of the quasi-static tilt (Σ 1/m⁴ over them is 0.9999 of the infinite sum)
+        /// and fit in one float4 shader property.
+        /// </summary>
+        public const int ModesPerAxis = 4;
+
+        /// <summary>Lowest effective gravity allowed, as a fraction of g (see <see cref="EffectiveGravity"/>).</summary>
+        public const float MinimumGravityFraction = 0.2f;
+
+        /// <summary>Highest effective gravity allowed, as a multiple of g.</summary>
+        public const float MaximumGravityFactor = 3f;
+
+        /// <summary>Mode number m of the i-th simulated mode: 1, 3, 5, 7.</summary>
+        public static int ModeNumber(int index)
+        {
+            return 2 * index + 1;
+        }
+
+        /// <summary>Wavenumber kₘ = mπ/L (1/m) of mode m along a tank of length L.</summary>
+        public static float ModeWavenumber(float length, int modeNumber)
+        {
+            return modeNumber * Mathf.PI / Mathf.Max(length, 1e-4f);
+        }
+
+        /// <summary>
+        /// Natural angular frequency (rad/s) of a mode with wavenumber k in liquid of depth h:
+        /// ω² = g·k·tanh(kh), the linear dispersion relation for gravity waves in finite depth.
+        /// </summary>
+        /// <param name="gravity">Effective gravity (m/s²).</param>
+        /// <param name="wavenumber">k (1/m).</param>
+        /// <param name="depth">Liquid depth, h (m); clamped to at least <see cref="MinimumDepth"/>.</param>
+        public static float ModeFrequency(float gravity, float wavenumber, float depth)
+        {
+            float h = Mathf.Max(depth, MinimumDepth);
+            return Mathf.Sqrt(Mathf.Max(gravity, 0f) * wavenumber * Tanh(wavenumber * h));
+        }
+
+        /// <summary>
+        /// Natural angular frequency (rad/s) of the first sloshing mode along an axis of a rectangular tank, under
+        /// standard gravity.
         /// </summary>
         /// <remarks>
-        /// ω² = (π g / L) · tanh(π h / L) (Dodge 2000, rectangular tank, first antisymmetric mode). Deep liquid
-        /// (h ≫ L) gives ω² → πg/L; shallow liquid slows the slosh down via the tanh.
+        /// ω² = (π g / L) · tanh(π h / L) (Dodge 2000, rectangular tank, first antisymmetric mode): the m = 1 case
+        /// of <see cref="ModeFrequency"/>.
         /// </remarks>
-        /// <param name="length">Tank length along the axis, L (m).</param>
-        /// <param name="depth">Liquid depth, h (m); clamped to at least <see cref="MinimumDepth"/>.</param>
         public static float RectangularFrequency(float length, float depth)
         {
-            float l = Mathf.Max(length, 1e-4f);
-            float h = Mathf.Max(depth, MinimumDepth);
-            return Mathf.Sqrt(Mathf.PI * Gravity / l * Tanh(Mathf.PI * h / l));
+            return ModeFrequency(Gravity, ModeWavenumber(length, 1), depth);
         }
 
         /// <summary>
         /// Natural angular frequency (rad/s) of the first sloshing mode of an upright circular cylinder.
         /// </summary>
         /// <remarks>ω² = (ξ₁₁ g / R) · tanh(ξ₁₁ h / R), ξ₁₁ = 1.8412 (Dodge 2000, upright cylindrical tank).</remarks>
-        /// <param name="radius">Cylinder radius, R (m).</param>
-        /// <param name="depth">Liquid depth, h (m); clamped to at least <see cref="MinimumDepth"/>.</param>
         public static float CylindricalFrequency(float radius, float depth)
         {
-            float r = Mathf.Max(radius, 1e-4f);
-            float h = Mathf.Max(depth, MinimumDepth);
-            return Mathf.Sqrt(CylinderFirstModeRoot * Gravity / r * Tanh(CylinderFirstModeRoot * h / r));
+            return ModeFrequency(Gravity, CylinderFirstModeRoot / Mathf.Max(radius, 1e-4f), depth);
         }
 
         /// <summary>
-        /// Viscous damping ratio of the first sloshing mode along one axis of a rectangular tank, from the laminar
-        /// boundary layer on the wetted walls and bottom (Keulegan 1959, as given by Faltinsen &amp; Timokha 2009).
+        /// Gravity felt by the liquid in a tank that accelerates vertically: g_eff = g + a_up, clamped to
+        /// [0.2 g, 3 g].
         /// </summary>
         /// <remarks>
-        /// <para>  ζ = √(ν / (2 w² ω)) · [ w/b + 1 + 2π(½ − h/w) / sinh(2πh/w) ]</para>
+        /// In the tank's frame the liquid feels gravity plus the opposite of the tank's acceleration. Lifting the
+        /// tank stiffens the slosh (higher ω); dropping it softens it, and in free fall the restoring force
+        /// vanishes. The clamp keeps the model away from free fall and violent jolts, where a linear model of a
+        /// liquid that would leave the floor no longer applies.
+        /// </remarks>
+        /// <param name="upwardAcceleration">The tank's acceleration along world up (m/s²).</param>
+        public static float EffectiveGravity(float upwardAcceleration)
+        {
+            return Mathf.Clamp(Gravity + upwardAcceleration, MinimumGravityFraction * Gravity,
+                MaximumGravityFactor * Gravity);
+        }
+
+        /// <summary>
+        /// Mode shape ψₘ(x) = cos(mπ(x + L/2)/L) of a rectangular tank of length L, with x measured from the tank
+        /// centre and clamped to the tank. Dimensionless; ±1 at the walls.
+        /// </summary>
+        public static float ModeShape(float length, int modeNumber, float x)
+        {
+            float l = Mathf.Max(length, 1e-4f);
+            float q = Mathf.Clamp(x, -0.5f * l, 0.5f * l);
+            return Mathf.Cos(modeNumber * Mathf.PI * (q + 0.5f * l) / l);
+        }
+
+        /// <summary>Spatial derivative dψₘ/dx = −(mπ/L)·sin(mπ(x + L/2)/L) (1/m), zero outside the tank.</summary>
+        public static float ModeShapeSlope(float length, int modeNumber, float x)
+        {
+            float l = Mathf.Max(length, 1e-4f);
+            if (x < -0.5f * l || x > 0.5f * l)
+            {
+                return 0f;
+            }
+
+            float k = modeNumber * Mathf.PI / l;
+            return -k * Mathf.Sin(k * (x + 0.5f * l));
+        }
+
+        /// <summary>
+        /// Forcing coefficient Qₘ of mode m: βₘ responds to horizontal acceleration a with
+        /// β̈ + 2ζωβ̇ + ω²β = Qₘ·a. Qₘ = k tanh(kh) · 4L/(m²π²) for odd m, 0 for even m (m⁻² from the projection of
+        /// x onto ψₘ). Qₘ is dimensionless (k in 1/m times L in m), so β̈ (m/s²) = Qₘ · a (m/s²).
+        /// </summary>
+        public static float ModeForcingCoefficient(float length, int modeNumber, float depth)
+        {
+            if (modeNumber % 2 == 0)
+            {
+                return 0f;
+            }
+
+            float l = Mathf.Max(length, 1e-4f);
+            float k = ModeWavenumber(l, modeNumber);
+            float h = Mathf.Max(depth, MinimumDepth);
+            return k * Tanh(k * h) * 4f * l / (modeNumber * modeNumber * Mathf.PI * Mathf.PI);
+        }
+
+        /// <summary>
+        /// Contribution of a unit amplitude of mode m to the least-squares best-fit (mean) surface slope:
+        /// ∫x·ψₘ dx / ∫x² dx = −24/(m²π²L) for odd m, 0 for even m.
+        /// </summary>
+        public static float ModeMeanSlopeFactor(float length, int modeNumber)
+        {
+            if (modeNumber % 2 == 0)
+            {
+                return 0f;
+            }
+
+            return -24f / (modeNumber * modeNumber * Mathf.PI * Mathf.PI * Mathf.Max(length, 1e-4f));
+        }
+
+        /// <summary>
+        /// Envelope amplitude of an oscillating mode: √(β² + (β̇/ω)²). For β = A·cos(ωt) this equals A at every
+        /// instant, so it measures how big the motion is without flickering through zero each swing.
+        /// </summary>
+        public static float ModeEnvelope(SloshModeState state, float naturalFrequency)
+        {
+            float rateTerm = state.Rate / Mathf.Max(naturalFrequency, 1e-3f);
+            return Mathf.Sqrt(state.Amplitude * state.Amplitude + rateTerm * rateTerm);
+        }
+
+        /// <summary>
+        /// Viscous damping ratio of mode n along one axis of a rectangular tank, from the laminar boundary layer on
+        /// the wetted walls and bottom (Keulegan 1959, as given by Faltinsen &amp; Timokha 2009).
+        /// </summary>
+        /// <remarks>
+        /// <para>  ζₙ = √(ν / (2 w² ωₙ)) · [ w/b + 1 + 2πn(½ − h/w) / sinh(2πnh/w) ]</para>
         /// <para>
         /// w is the length along the sloshing direction, b the breadth across it, h the depth. The w/b term is the
         /// two side walls parallel to the motion, the 1 the end walls, the last term the bottom. Theory gives a lower
@@ -110,16 +227,18 @@ namespace EnhancedFishtanks
         /// <param name="length">Tank length along the sloshing direction, w (m).</param>
         /// <param name="breadth">Tank breadth across the sloshing direction, b (m).</param>
         /// <param name="depth">Liquid depth, h (m); clamped to at least <see cref="MinimumDepth"/>.</param>
-        /// <param name="naturalFrequency">ω of the mode (rad/s).</param>
+        /// <param name="naturalFrequency">ωₙ of the mode (rad/s).</param>
+        /// <param name="modeNumber">n (1 for the first mode).</param>
         public static float RectangularViscousDamping(float kinematicViscosity, float length, float breadth,
-            float depth, float naturalFrequency)
+            float depth, float naturalFrequency, int modeNumber = 1)
         {
             float nu = Mathf.Max(kinematicViscosity, 0f);
             float w = Mathf.Max(length, 1e-4f);
             float b = Mathf.Max(breadth, 1e-4f);
             float h = Mathf.Max(depth, MinimumDepth);
             float omega = Mathf.Max(naturalFrequency, 1e-3f);
-            float bottom = 2f * Mathf.PI * (0.5f - h / w) / Sinh(2f * Mathf.PI * h / w);
+            float n = Mathf.Max(modeNumber, 1);
+            float bottom = 2f * Mathf.PI * n * (0.5f - h / w) / Sinh(2f * Mathf.PI * n * h / w);
             return Mathf.Sqrt(nu / (2f * w * w * omega)) * (w / b + 1f + bottom);
         }
 
@@ -134,9 +253,6 @@ namespace EnhancedFishtanks
         /// correlation while the wave height at the wall stays below about 0.1R (Dodge 2000, §2).
         /// </para>
         /// </remarks>
-        /// <param name="kinematicViscosity">ν (m²/s).</param>
-        /// <param name="radius">Cylinder radius, R (m).</param>
-        /// <param name="depth">Liquid depth, h (m); clamped to at least <see cref="MinimumDepth"/>.</param>
         public static float CylindricalViscousDamping(float kinematicViscosity, float radius, float depth)
         {
             float r = Mathf.Max(radius, 1e-4f);
@@ -151,12 +267,9 @@ namespace EnhancedFishtanks
         /// </summary>
         /// <remarks>
         /// A gravity wave of wavenumber k loses amplitude at the rate 2νk² to internal viscous stresses (Lamb 1932,
-        /// §348). Negligible for water in large tanks; it matters for viscous liquids in small containers (honey
-        /// in a bottle), where it exceeds the boundary-layer term.
+        /// §348). Negligible for water in large tanks; it matters for viscous liquids in small containers and for
+        /// short (high-mode) waves.
         /// </remarks>
-        /// <param name="kinematicViscosity">ν (m²/s).</param>
-        /// <param name="wavenumber">k of the mode (1/m): π/L for a rectangular tank, 1.8412/R for a cylinder.</param>
-        /// <param name="naturalFrequency">ω of the mode (rad/s).</param>
         public static float BulkViscousDamping(float kinematicViscosity, float wavenumber, float naturalFrequency)
         {
             return 2f * Mathf.Max(kinematicViscosity, 0f) * wavenumber * wavenumber /
@@ -165,8 +278,7 @@ namespace EnhancedFishtanks
 
         /// <summary>
         /// Extra damping ratio from large-amplitude effects (steep run-up at the walls, wave breaking, splashing):
-        /// ζ = c · A/2, where A is the slope amplitude, so A/2 is the wave height at the wall relative to the tank
-        /// length.
+        /// ζ = c · η_wall / L, the wave height at the wall relative to the tank length.
         /// </summary>
         /// <remarks>
         /// Linear viscous theory holds only for small waves; experiments find damping rising with amplitude as the
@@ -176,92 +288,28 @@ namespace EnhancedFishtanks
         /// has no universal value: it is a tuning parameter, see the write-up.
         /// </remarks>
         /// <param name="coefficient">c (dimensionless).</param>
-        /// <param name="slopeAmplitude">Envelope amplitude A of the slope oscillation (dimensionless).</param>
-        public static float AmplitudeDamping(float coefficient, float slopeAmplitude)
+        /// <param name="relativeWallHeight">Envelope wave height at the wall divided by the tank length.</param>
+        public static float AmplitudeDamping(float coefficient, float relativeWallHeight)
         {
-            return Mathf.Max(coefficient, 0f) * 0.5f * Mathf.Abs(slopeAmplitude);
+            return Mathf.Max(coefficient, 0f) * Mathf.Abs(relativeWallHeight);
         }
 
         /// <summary>
-        /// Envelope amplitude of an oscillator from its state: A = √(s² + (ṡ/ω)²). For s = A·cos(ωt) this equals
-        /// A at every instant, so it measures how big the slosh is without flickering through zero each swing.
+        /// Soft limit: limit · tanh(value / limit). Linear for small values, approaching but never reaching ±limit.
         /// </summary>
-        public static float SlopeAmplitude(SloshAxisState state, float naturalFrequency)
+        public static float SoftClampSlope(float value, float limit)
         {
-            float rateTerm = state.SlopeRate / Mathf.Max(naturalFrequency, 1e-3f);
-            return Mathf.Sqrt(state.Slope * state.Slope + rateTerm * rateTerm);
+            float l = Mathf.Max(limit, 1e-4f);
+            return l * Tanh(value / l);
         }
 
         /// <summary>
-        /// Soft limit on the displayed slope: s_max · tanh(s / s_max). Linear for small slopes, never reaching
-        /// ±s_max, so the surface can tilt a lot but never flips over.
+        /// Factor in (0, 1] by which to scale a non-negative quantity so that it is soft-limited to
+        /// <paramref name="limit"/> (see <see cref="SoftClampSlope"/>). 1 for zero.
         /// </summary>
-        /// <param name="slope">Unclamped slope.</param>
-        /// <param name="maxSlope">Limit s_max (positive; tan of the largest tilt angle).</param>
-        public static float SoftClampSlope(float slope, float maxSlope)
+        public static float SoftLimitScale(float value, float limit)
         {
-            float limit = Mathf.Max(maxSlope, 1e-4f);
-            return limit * Tanh(slope / limit);
-        }
-
-        /// <summary>
-        /// Height of the curved first-mode surface above the mean (tilted) plane, at position x across a tank of
-        /// half length h along one axis (m).
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// The first antisymmetric sloshing mode of a rectangular tank has the free-surface shape
-        /// η(x) = A·sin(πx/L) (Dodge 2000), not a straight line. Choosing A = s·L/2 makes it meet the walls at the
-        /// same heights as the plane of slope s, so the offset from the plane is
-        /// </para>
-        /// <para>  δ(x) = s·(h·sin(πx/(2h)) − x),   h = L/2</para>
-        /// <para>
-        /// It is zero at the centre and at both walls, odd in x (so it adds no volume), and at most about
-        /// 0.105·|s|·L in magnitude. Outside the tank x is clamped, so the offset is zero there. The liquid shader
-        /// evaluates the same expression (LiquidCommon.hlsl, SurfaceOffset).
-        /// </para>
-        /// </remarks>
-        /// <param name="slope">Mean slope s along the axis.</param>
-        /// <param name="halfLength">Half the tank length along the axis, h (m).</param>
-        /// <param name="x">Position across the tank, measured from its centre (m).</param>
-        public static float FirstModeOffset(float slope, float halfLength, float x)
-        {
-            float h = Mathf.Max(halfLength, 1e-4f);
-            float q = Mathf.Clamp(x, -h, h);
-            return slope * (h * Mathf.Sin(0.5f * Mathf.PI * q / h) - q);
-        }
-
-        /// <summary>
-        /// Scales both slopes down (softly) so the sloshing surface never rises above the container's top or sinks
-        /// below its floor.
-        /// </summary>
-        /// <remarks>
-        /// With slopes s_x, s_z about the fill point, the surface's highest corner sits |s_x|·L_x/2 + |s_z|·L_z/2
-        /// above the mean level (the same holds for the curved first-mode shape, which meets the walls at the
-        /// plane's heights). Keeping that rise below the headroom h_r — the smaller of the gaps to the top and to the
-        /// floor — means the surface is never cut off by the container, so no liquid appears to vanish at the high
-        /// side and the antisymmetric tilt stays volume-neutral. The rise is limited with the same tanh curve as
-        /// <see cref="SoftClampSlope"/>, so the limit is approached smoothly and never exceeded.
-        /// </remarks>
-        /// <param name="slopeX">Slope along X, scaled in place.</param>
-        /// <param name="slopeZ">Slope along Z, scaled in place.</param>
-        /// <param name="halfLengthX">Half the container length along X (m).</param>
-        /// <param name="halfLengthZ">Half the container length along Z (m).</param>
-        /// <param name="headroom">Smaller of the gaps from the mean level to the top and to the floor (m).</param>
-        public static void ClampSlopesToHeadroom(ref float slopeX, ref float slopeZ, float halfLengthX,
-            float halfLengthZ, float headroom)
-        {
-            float rise = Mathf.Abs(slopeX) * Mathf.Max(halfLengthX, 0f) + Mathf.Abs(slopeZ) * Mathf.Max(halfLengthZ, 0f);
-            if (!(rise > 1e-9f))
-            {
-                return;
-            }
-
-            // A full (or empty) container has no room to slosh; 0.1 mm keeps the division well defined.
-            float limit = Mathf.Max(headroom, 1e-4f);
-            float scale = SoftClampSlope(rise, limit) / rise;
-            slopeX *= scale;
-            slopeZ *= scale;
+            return value > 1e-9f ? SoftClampSlope(value, limit) / value : 1f;
         }
 
         /// <summary>
@@ -269,8 +317,8 @@ namespace EnhancedFishtanks
         /// min(<see cref="MaximumSubstep"/>, 0.1/ω).
         /// </summary>
         /// <remarks>
-        /// 0.1/ω keeps about 60 steps per oscillation period, so the integrator stays accurate for small,
-        /// fast-sloshing containers (a cup sloshes at ω ≈ 21 rad/s).
+        /// 0.1/ω keeps about 60 steps per oscillation period, so the integrator stays accurate for fast modes
+        /// (a cup sloshes at ω ≈ 21 rad/s, a box tank's 7th mode at ≈ 14 rad/s).
         /// </remarks>
         public static int SubstepCount(float deltaTime, float naturalFrequency)
         {
@@ -279,20 +327,21 @@ namespace EnhancedFishtanks
         }
 
         /// <summary>
-        /// Advances one sloshing axis by <paramref name="deltaTime"/> with the driving acceleration held constant.
+        /// Advances one mode by <paramref name="deltaTime"/> with the forcing held constant:
+        /// β̈ = F − 2ζω β̇ − ω² β.
         /// </summary>
         /// <remarks>
-        /// Integrates s̈ = −2ζω ṡ − ω² s − (ω²/g)·a with semi-implicit (symplectic) Euler: the rate is updated
-        /// first and the new rate moves the slope. It is stable for ωh &lt; 2 and accurate at the ωh ≤ 0.1 used here,
-        /// and sub-stepping by time (not by frame) makes the result independent of the frame rate.
+        /// Semi-implicit (symplectic) Euler: the rate is updated first and the new rate moves the amplitude. It is
+        /// stable for ωh &lt; 2 and accurate at the ωh ≤ 0.1 used here, and sub-stepping by time (not by frame)
+        /// makes the result independent of the frame rate.
         /// </remarks>
-        /// <param name="state">Axis state, updated in place.</param>
+        /// <param name="state">Mode state, updated in place.</param>
         /// <param name="naturalFrequency">ω (rad/s).</param>
         /// <param name="dampingRatio">ζ (dimensionless).</param>
-        /// <param name="drivingAcceleration">a, the container's acceleration along the axis (m/s²).</param>
+        /// <param name="forcing">F, the right-hand side (e.g. Qₘ·a), in amplitude units per s².</param>
         /// <param name="deltaTime">Time to advance (s). Non-positive values do nothing.</param>
-        public static void Step(ref SloshAxisState state, float naturalFrequency, float dampingRatio,
-            float drivingAcceleration, float deltaTime)
+        public static void StepMode(ref SloshModeState state, float naturalFrequency, float dampingRatio,
+            float forcing, float deltaTime)
         {
             if (!(deltaTime > 0f))
             {
@@ -303,20 +352,18 @@ namespace EnhancedFishtanks
             float h = deltaTime / substeps;
             float omegaSquared = naturalFrequency * naturalFrequency;
             float damping = 2f * dampingRatio * naturalFrequency;
-            // Right-hand side forcing −(ω²/g)·a, constant over this call.
-            float forcing = -omegaSquared / Gravity * drivingAcceleration;
 
-            float slope = state.Slope;
-            float rate = state.SlopeRate;
+            float amplitude = state.Amplitude;
+            float rate = state.Rate;
             for (int i = 0; i < substeps; i++)
             {
-                float slopeAcceleration = forcing - damping * rate - omegaSquared * slope;
-                rate += slopeAcceleration * h;
-                slope += rate * h;
+                float acceleration = forcing - damping * rate - omegaSquared * amplitude;
+                rate += acceleration * h;
+                amplitude += rate * h;
             }
 
-            state.Slope = slope;
-            state.SlopeRate = rate;
+            state.Amplitude = amplitude;
+            state.Rate = rate;
         }
 
         /// <summary>
@@ -326,13 +373,9 @@ namespace EnhancedFishtanks
         /// HEURISTIC, tunable. When a tank rotates, its walls at the height of the liquid's free surface move
         /// tangentially relative to the measured liquid centre. Treating the liquid at half its depth (h/2) as
         /// a point at that lever arm, rotation with angular acceleration α contributes a tangential acceleration
-        /// of magnitude (h/2)·α. The coupling factor scales it (0 disables it). This is not part of Dodge's model;
-        /// see the write-up's limitations section.
+        /// of magnitude (h/2)·α. The coupling factor scales it (0 disables it). This is not part of the linear
+        /// modal theory; see the write-up's limitations section.
         /// </remarks>
-        /// <param name="coupling">Coupling factor (dimensionless, default 0.5).</param>
-        /// <param name="depth">Liquid depth h (m).</param>
-        /// <param name="angularAcceleration">Angular acceleration about the perpendicular horizontal axis (rad/s²).</param>
-        /// <returns>Extra acceleration (m/s²) to add to the axis' driving acceleration.</returns>
         public static float RotationCouplingAcceleration(float coupling, float depth, float angularAcceleration)
         {
             return coupling * 0.5f * Mathf.Max(depth, 0f) * angularAcceleration;

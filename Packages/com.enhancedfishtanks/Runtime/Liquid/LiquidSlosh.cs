@@ -5,36 +5,35 @@ using UnityEngine;
 namespace EnhancedFishtanks.Liquid
 {
     /// <summary>
-    /// Owns the liquid's free surface for one tank: where it is (fill level) and how it tilts as the tank moves
-    /// (slosh). Publishes the result as an <see cref="IWaterSurface"/>.
+    /// Owns the liquid's free surface for one tank: where it is (fill level) and how it moves as the tank moves
+    /// (slosh). Publishes the mean surface as an <see cref="IWaterSurface"/>.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Every frame (execution order -100, after <see cref="TankMotionState"/> has measured the tank at -200):
     /// </para>
     /// <list type="number">
-    /// <item>The surface point P is placed at the fill level between the container's lowest and highest points.
-    /// This is not volume-preserving when the tank is tilted (exact for a box at 50 % by symmetry); see the
+    /// <item>The rest surface point P is placed at the fill level between the container's lowest and highest
+    /// points. This is not volume-preserving when the tank is tilted (exact for a box at 50 % by symmetry); see the
     /// write-up's limitations section.</item>
-    /// <item>The measured acceleration is projected onto the tank's two horizontal axes, and each axis' surface
-    /// slope is advanced with the first-mode slosh model in <see cref="SloshMath"/>: natural frequency from the
-    /// tank length and liquid depth. Damping per axis is the sum of the physical viscous damping (Keulegan's
-    /// boundary-layer formula plus bulk dissipation, from the liquid's viscosity and the tank's size), a small
-    /// residual game-feel term, and a term growing with slosh amplitude that stands for run-up and wave breaking.
-    /// Big sloshes therefore die within a swing or two while small sway lingers briefly, as in real tanks.</item>
-    /// <item>The surface normal tilts by the slopes: n = normalize(up − s_x·x̂_h − s_z·ẑ_h), where x̂_h, ẑ_h are
-    /// the tank's X and Z axes projected onto the horizontal plane. The slopes are soft-clamped twice: to a
-    /// maximum tilt angle, and so the surface's highest corner never rises past the top of the container (or
-    /// sinks below its floor), which keeps the sloshing surface whole and volume-neutral.</item>
+    /// <item>The surface is a sum of linear sloshing modes along each of the tank's two horizontal axes:
+    /// η = Σ βₘ·ψₘ(x) + Σ βₙ·ψₙ(z), with the odd modes m = 1, 3, 5, 7 (the only ones horizontal shaking excites; see
+    /// <see cref="SloshMath"/>). Each mode is a damped oscillator with its own natural frequency from the
+    /// dispersion relation ω² = g_eff·k·tanh(kh), driven by the tank's exact per-frame change in velocity. The
+    /// effective gravity includes the tank's vertical acceleration, so lifting the tank stiffens the slosh and
+    /// dropping it softens it.</item>
+    /// <item>Damping per mode is the physical viscous damping (Keulegan's boundary-layer formula plus bulk
+    /// dissipation, from the liquid's viscosity and the tank's size), a small residual game-feel term, and a term
+    /// growing with slosh amplitude that stands for run-up and wave breaking. Big sloshes die within a swing or
+    /// two, short waves die faster than long ones, and small sway lingers briefly, as in real tanks.</item>
+    /// <item>The displayed amplitudes are soft-limited so the surface never tilts past a maximum angle and never
+    /// rises past the top of the container (or sinks below its floor), which keeps the surface whole and
+    /// volume-neutral (every mode integrates to zero over the tank).</item>
     /// </list>
     /// <para>
-    /// The plane is the mean surface. The renderer draws the first sloshing mode's actual shape, which for a
-    /// rectangular tank is a sine across the tank (η ∝ sin(πx/L)) meeting the walls at the plane's heights; it
-    /// deviates from the plane by at most about 0.1·|s|·L in between.
-    /// </para>
-    /// <para>
-    /// The plane exposed through <see cref="SurfacePlane"/> is the physical mean surface; cosmetic ripples drawn by
-    /// the shader are not included. Every tank owns its own state, so shaking one tank never affects another.
+    /// <see cref="SurfacePlane"/> is the least-squares mean plane of that surface; cosmetic ripples drawn by the
+    /// shader are not included. The full wavy surface can be sampled with <see cref="SurfaceHeightOffset"/>. Every
+    /// tank owns its own state, so shaking one tank never affects another.
     /// </para>
     /// </remarks>
     [DefaultExecutionOrder(-100)]
@@ -43,6 +42,8 @@ namespace EnhancedFishtanks.Liquid
     [RequireComponent(typeof(TankMotionState))]
     public sealed class LiquidSlosh : MonoBehaviour, IWaterSurface
     {
+        private const int ModeCount = SloshMath.ModesPerAxis;
+
         [Tooltip("How full the tank is, from 0 (empty) to 1 (full), measured along world up.")]
         [SerializeField]
         [Range(0f, 1f)]
@@ -57,7 +58,7 @@ namespace EnhancedFishtanks.Liquid
         private float _kinematicViscosity = SloshMath.WaterKinematicViscosity;
 
         [Tooltip("Game-feel damping ratio added to the physical viscous damping. Stands in for dissipation the " +
-                 "formulas omit (surface tension, contact line, higher modes) so small sway fades out.")]
+                 "formulas omit (surface tension, contact line) so small sway fades out.")]
         [SerializeField]
         private float _residualDampingRatio = 0.05f;
 
@@ -69,8 +70,8 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _rotationCoupling = 0.5f;
 
-        [Tooltip("Largest surface tilt, in degrees; slopes approach it smoothly and never exceed it. The tilt is " +
-                 "also limited so the surface never leaves the container.")]
+        [Tooltip("Largest surface tilt, in degrees; slopes approach it smoothly and never exceed it. The surface is " +
+                 "also limited so it never leaves the container.")]
         [SerializeField]
         private float _maxSlopeDegrees = 20f;
 
@@ -79,17 +80,27 @@ namespace EnhancedFishtanks.Liquid
         private bool _hasLoggedMissingReference;
         private bool _hasLoggedNonFinite;
 
-        // Slosh state along the tank's (horizontally projected) X and Z axes.
-        private SloshAxisState _axisX;
-        private SloshAxisState _axisZ;
+        // Mode state and this frame's per-mode constants, along the tank's (horizontally projected) X and Z axes.
+        // Fixed-size arrays allocated once with the component; nothing is allocated per frame.
+        private readonly SloshModeState[] _modesX = new SloshModeState[ModeCount];
+        private readonly SloshModeState[] _modesZ = new SloshModeState[ModeCount];
+        private readonly float[] _frequencyX = new float[ModeCount];
+        private readonly float[] _frequencyZ = new float[ModeCount];
+        private readonly float[] _viscousDampingX = new float[ModeCount];
+        private readonly float[] _viscousDampingZ = new float[ModeCount];
+        private readonly float[] _forcingX = new float[ModeCount];
+        private readonly float[] _forcingZ = new float[ModeCount];
 
         /// <inheritdoc />
         public Plane SurfacePlane { get; private set; } = new Plane(Vector3.up, 0f);
 
-        /// <summary>A point on the mean surface: above the container centre, at the fill height (world space).</summary>
+        /// <summary>
+        /// The rest surface point: above the container centre, at the fill height (world space). The sloshing
+        /// surface oscillates about the level plane through this point.
+        /// </summary>
         public Vector3 SurfacePoint { get; private set; }
 
-        /// <summary>Unit normal of the mean surface, pointing out of the liquid (world space).</summary>
+        /// <summary>Unit normal of the mean (best-fit) surface plane, pointing out of the liquid (world space).</summary>
         public Vector3 SurfaceNormal => SurfacePlane.normal;
 
         /// <inheritdoc />
@@ -116,29 +127,46 @@ namespace EnhancedFishtanks.Liquid
             set => _kinematicViscosity = ClampViscosity(value);
         }
 
-        /// <summary>Physical viscous damping ratio along the tank's X axis this frame (boundary layer + bulk).</summary>
-        public float ViscousDampingRatioX { get; private set; }
+        /// <summary>Gravity felt by the liquid this frame (m/s²): g plus the tank's upward acceleration, clamped.</summary>
+        public float EffectiveGravity { get; private set; } = SloshMath.Gravity;
 
-        /// <summary>Physical viscous damping ratio along the tank's Z axis this frame (boundary layer + bulk).</summary>
-        public float ViscousDampingRatioZ { get; private set; }
+        /// <summary>Natural frequency of the first mode along the tank's X axis this frame (rad/s).</summary>
+        public float NaturalFrequencyX => _frequencyX[0];
 
-        /// <summary>Total damping ratio used along X this frame (viscous + residual + amplitude-dependent).</summary>
+        /// <summary>Natural frequency of the first mode along the tank's Z axis this frame (rad/s).</summary>
+        public float NaturalFrequencyZ => _frequencyZ[0];
+
+        /// <summary>Physical viscous damping ratio of the first X mode this frame (boundary layer + bulk).</summary>
+        public float ViscousDampingRatioX => _viscousDampingX[0];
+
+        /// <summary>Physical viscous damping ratio of the first Z mode this frame (boundary layer + bulk).</summary>
+        public float ViscousDampingRatioZ => _viscousDampingZ[0];
+
+        /// <summary>Total damping ratio of the first X mode this frame (viscous + residual + amplitude-dependent).</summary>
         public float DampingRatioX { get; private set; }
 
-        /// <summary>Total damping ratio used along Z this frame (viscous + residual + amplitude-dependent).</summary>
+        /// <summary>Total damping ratio of the first Z mode this frame (viscous + residual + amplitude-dependent).</summary>
         public float DampingRatioZ { get; private set; }
 
-        /// <summary>Natural slosh frequency along the tank's X axis this frame (rad/s).</summary>
-        public float NaturalFrequencyX { get; private set; }
+        /// <summary>
+        /// Displayed amplitudes (m) of the X modes m = 1, 3, 5, 7, after the soft limits. Read by the renderer.
+        /// </summary>
+        public Vector4 ModeAmplitudesX { get; private set; }
 
-        /// <summary>Natural slosh frequency along the tank's Z axis this frame (rad/s).</summary>
-        public float NaturalFrequencyZ { get; private set; }
+        /// <summary>Displayed amplitudes (m) of the Z modes n = 1, 3, 5, 7, after the soft limits.</summary>
+        public Vector4 ModeAmplitudesZ { get; private set; }
 
-        /// <summary>Displayed surface slope along the tank's X axis (soft-clamped, dimensionless).</summary>
+        /// <summary>Mean (best-fit) surface slope along the tank's X axis (dimensionless).</summary>
         public float SlopeX { get; private set; }
 
-        /// <summary>Displayed surface slope along the tank's Z axis (soft-clamped, dimensionless).</summary>
+        /// <summary>Mean (best-fit) surface slope along the tank's Z axis (dimensionless).</summary>
         public float SlopeZ { get; private set; }
+
+        /// <summary>
+        /// Upper bound on how far the displayed surface rises above (or sinks below) the rest level anywhere in
+        /// the tank (m): Σ|βₘ| + Σ|βₙ|. Kept below the headroom to the top and floor.
+        /// </summary>
+        public float PeakSurfaceRise { get; private set; }
 
         /// <summary>Liquid depth used by the slosh model this frame (m): fill fraction of the vertical extent.</summary>
         public float FillDepth { get; private set; }
@@ -154,15 +182,40 @@ namespace EnhancedFishtanks.Liquid
         }
 
         /// <summary>
+        /// Height (m) of the actual sloshing surface above the level rest plane at the horizontal position of
+        /// <paramref name="worldPosition"/>: η = Σ βₘψₘ(x) + Σ βₙψₙ(z). The same surface the shaders draw; it can
+        /// differ from <see cref="SurfacePlane"/> by a few centimetres in a hard slosh.
+        /// </summary>
+        public float SurfaceHeightOffset(Vector3 worldPosition)
+        {
+            if (_box == null)
+            {
+                return 0f;
+            }
+
+            Transform tank = _box.transform;
+            Vector3 local = Quaternion.Inverse(tank.rotation) * (worldPosition - tank.position);
+            Vector3 size = _box.InnerSize;
+            Vector4 ax = ModeAmplitudesX;
+            Vector4 az = ModeAmplitudesZ;
+            float height = 0f;
+            for (int i = 0; i < ModeCount; i++)
+            {
+                int m = SloshMath.ModeNumber(i);
+                height += ax[i] * SloshMath.ModeShape(size.x, m, local.x) + az[i] * SloshMath.ModeShape(size.z, m, local.z);
+            }
+
+            return height;
+        }
+
+        /// <summary>
         /// Puts the liquid back at rest (level, no motion) and recomputes the surface from the tank's current pose.
         /// Called automatically when the tank's motion is reset (e.g. after a teleport).
         /// </summary>
         public void ResetSlosh()
         {
-            _axisX = default;
-            _axisZ = default;
-            SlopeX = 0f;
-            SlopeZ = 0f;
+            Array.Clear(_modesX, 0, ModeCount);
+            Array.Clear(_modesZ, 0, ModeCount);
             if (_box != null)
             {
                 UpdateSurface(0f);
@@ -231,44 +284,63 @@ namespace EnhancedFishtanks.Liquid
             Vector3 point = new Vector3(center.x, height, center.z);
             FillDepth = _fillLevel01 * 2f * verticalHalfExtent;
 
-            // Tank X and Z projected onto the horizontal plane: the two directions the surface can tilt along.
+            // Tank X and Z projected onto the horizontal plane: the two directions the surface can slosh along.
             HorizontalAxes(rotation, out Vector3 axisX, out Vector3 axisZ);
 
-            // First-mode natural frequency per axis, ω² = (πg/L)·tanh(πh/L), with L the tank's inner length along it.
-            Vector3 innerSize = _box.InnerSize;
-            NaturalFrequencyX = SloshMath.RectangularFrequency(innerSize.x, FillDepth);
-            NaturalFrequencyZ = SloshMath.RectangularFrequency(innerSize.z, FillDepth);
+            // Gravity felt by the liquid: g plus the tank's (filtered) upward acceleration.
+            EffectiveGravity = _motion != null
+                ? SloshMath.EffectiveGravity(Vector3.Dot(_motion.LinearAcceleration, Vector3.up))
+                : SloshMath.Gravity;
 
-            // Physical viscous damping per axis: wall/bottom boundary layer (Keulegan) plus bulk dissipation 2νk²/ω.
-            // Sloshing along X runs along the tank's length (breadth = Z size), and vice versa.
-            float viscosity = KinematicViscosity;
-            ViscousDampingRatioX =
-                SloshMath.RectangularViscousDamping(viscosity, innerSize.x, innerSize.z, FillDepth, NaturalFrequencyX) +
-                SloshMath.BulkViscousDamping(viscosity, Mathf.PI / innerSize.x, NaturalFrequencyX);
-            ViscousDampingRatioZ =
-                SloshMath.RectangularViscousDamping(viscosity, innerSize.z, innerSize.x, FillDepth, NaturalFrequencyZ) +
-                SloshMath.BulkViscousDamping(viscosity, Mathf.PI / innerSize.z, NaturalFrequencyZ);
+            Vector3 innerSize = _box.InnerSize;
+            UpdateModeConstants(innerSize.x, innerSize.z, _frequencyX, _viscousDampingX, _forcingX);
+            UpdateModeConstants(innerSize.z, innerSize.x, _frequencyZ, _viscousDampingZ, _forcingZ);
 
             if (deltaTime > 0f)
             {
-                Advance(deltaTime, rotation, axisX, axisZ);
+                Advance(deltaTime, rotation, axisX, axisZ, innerSize);
             }
 
-            // Soft clamp: s_max·tanh(s/s_max), so the displayed surface never tilts past _maxSlopeDegrees.
-            float maxSlope = Mathf.Tan(_maxSlopeDegrees * Mathf.Deg2Rad);
-            float slopeX = SloshMath.SoftClampSlope(_axisX.Slope, maxSlope);
-            float slopeZ = SloshMath.SoftClampSlope(_axisZ.Slope, maxSlope);
+            // Soft limits on the displayed surface (the simulated state is left untouched):
+            // - steepness: the slope bound Σ|βₘ|·mπ/L over both axes stays below tan(_maxSlopeDegrees);
+            // - headroom: the rise bound Σ|βₘ| + Σ|βₙ| stays below the gap from the fill level to the top and to
+            //   the floor, so the container never cuts the surface off.
+            float riseX = 0f;
+            float riseZ = 0f;
+            float steepness = 0f;
+            for (int i = 0; i < ModeCount; i++)
+            {
+                int m = SloshMath.ModeNumber(i);
+                riseX += Mathf.Abs(_modesX[i].Amplitude);
+                riseZ += Mathf.Abs(_modesZ[i].Amplitude);
+                steepness += Mathf.Abs(_modesX[i].Amplitude) * SloshMath.ModeWavenumber(innerSize.x, m) +
+                             Mathf.Abs(_modesZ[i].Amplitude) * SloshMath.ModeWavenumber(innerSize.z, m);
+            }
 
-            // Keep the surface inside the container: the highest corner may rise only as far as the smaller of the
-            // gaps from the fill level to the top and to the floor. Otherwise the top of the tank would cut the
-            // surface off and liquid would seem to vanish on the high side.
             float headroom = Mathf.Min(center.y + verticalHalfExtent - height, height - (center.y - verticalHalfExtent));
-            SloshMath.ClampSlopesToHeadroom(ref slopeX, ref slopeZ, 0.5f * innerSize.x, 0.5f * innerSize.z, headroom);
+            float scale = Mathf.Min(
+                SloshMath.SoftLimitScale(riseX + riseZ, Mathf.Max(headroom, 1e-4f)),
+                SloshMath.SoftLimitScale(steepness, Mathf.Tan(_maxSlopeDegrees * Mathf.Deg2Rad)));
+
+            Vector4 amplitudesX = Vector4.zero;
+            Vector4 amplitudesZ = Vector4.zero;
+            float slopeX = 0f;
+            float slopeZ = 0f;
+            for (int i = 0; i < ModeCount; i++)
+            {
+                int m = SloshMath.ModeNumber(i);
+                amplitudesX[i] = scale * _modesX[i].Amplitude;
+                amplitudesZ[i] = scale * _modesZ[i].Amplitude;
+                // Least-squares mean slope of the modal surface along each axis.
+                slopeX += amplitudesX[i] * SloshMath.ModeMeanSlopeFactor(innerSize.x, m);
+                slopeZ += amplitudesZ[i] * SloshMath.ModeMeanSlopeFactor(innerSize.z, m);
+            }
 
             // A positive slope rises towards +axis, so the normal leans the other way: n ∝ up − s_x·x̂_h − s_z·ẑ_h.
             Vector3 normal = (Vector3.up - slopeX * axisX - slopeZ * axisZ).normalized;
 
-            if (!MotionMath.IsFinite(point) || !MotionMath.IsFinite(normal) || !_axisX.IsFinite || !_axisZ.IsFinite)
+            if (!MotionMath.IsFinite(point) || !MotionMath.IsFinite(normal) || !MotionMath.IsFinite(amplitudesX) ||
+                !MotionMath.IsFinite(amplitudesZ))
             {
                 if (!_hasLoggedNonFinite)
                 {
@@ -277,10 +349,15 @@ namespace EnhancedFishtanks.Liquid
                 }
 
                 // Rest state: level surface. The last valid point is kept if even the pose is invalid.
-                _axisX = default;
-                _axisZ = default;
+                Array.Clear(_modesX, 0, ModeCount);
+                Array.Clear(_modesZ, 0, ModeCount);
+                amplitudesX = Vector4.zero;
+                amplitudesZ = Vector4.zero;
                 slopeX = 0f;
                 slopeZ = 0f;
+                riseX = 0f;
+                riseZ = 0f;
+                scale = 1f;
                 normal = Vector3.up;
                 if (!MotionMath.IsFinite(point))
                 {
@@ -288,17 +365,45 @@ namespace EnhancedFishtanks.Liquid
                 }
             }
 
+            ModeAmplitudesX = amplitudesX;
+            ModeAmplitudesZ = amplitudesZ;
+            PeakSurfaceRise = scale * (riseX + riseZ);
             SlopeX = slopeX;
             SlopeZ = slopeZ;
             SurfacePoint = point;
-            SurfacePlane = new Plane(normal, point);
+            SurfacePlane = new Plane(normal, SurfacePoint);
         }
 
-        /// <summary>Integrates both slosh axes over one frame from the tank's measured motion.</summary>
-        private void Advance(float deltaTime, Quaternion rotation, Vector3 axisX, Vector3 axisZ)
+        /// <summary>
+        /// Natural frequency, physical viscous damping and forcing coefficient of every mode along one axis, for
+        /// this frame's depth and effective gravity.
+        /// </summary>
+        /// <param name="length">Tank length along the axis (m).</param>
+        /// <param name="breadth">Tank breadth across the axis (m).</param>
+        private void UpdateModeConstants(float length, float breadth, float[] frequency, float[] viscousDamping,
+            float[] forcing)
         {
-            // Driving acceleration along each horizontal axis (m/s²), from the measured liquid-centre motion.
-            Vector3 acceleration = _motion.LinearAcceleration;
+            float viscosity = KinematicViscosity;
+            for (int i = 0; i < ModeCount; i++)
+            {
+                int m = SloshMath.ModeNumber(i);
+                float k = SloshMath.ModeWavenumber(length, m);
+                // ω² = g_eff·k·tanh(kh): the finite-depth dispersion relation.
+                frequency[i] = SloshMath.ModeFrequency(EffectiveGravity, k, FillDepth);
+                // Wall/bottom boundary layer (Keulegan) plus bulk dissipation 2νk²/ω.
+                viscousDamping[i] =
+                    SloshMath.RectangularViscousDamping(viscosity, length, breadth, FillDepth, frequency[i], m) +
+                    SloshMath.BulkViscousDamping(viscosity, k, frequency[i]);
+                forcing[i] = SloshMath.ModeForcingCoefficient(length, m, FillDepth);
+            }
+        }
+
+        /// <summary>Integrates every mode over one frame from the tank's measured motion.</summary>
+        private void Advance(float deltaTime, Quaternion rotation, Vector3 axisX, Vector3 axisZ, Vector3 innerSize)
+        {
+            // Driving acceleration along each horizontal axis (m/s²): the exact velocity change measured this frame
+            // spread over the frame, so no impulse is lost and no filter lag is added.
+            Vector3 acceleration = _motion.LinearVelocityChange / deltaTime;
             float drivingX = Vector3.Dot(acceleration, axisX);
             float drivingZ = Vector3.Dot(acceleration, axisZ);
 
@@ -306,25 +411,45 @@ namespace EnhancedFishtanks.Liquid
             // rotating about local Z with angular acceleration α_z accelerates by −d·α_z along local X (Unity's
             // left-handed rotation takes +Y towards −X); about local X it accelerates by +d·α_x along local Z.
             // Rotation about the vertical axis does not drive slosh.
-            Vector3 localAngularAcceleration = Quaternion.Inverse(rotation) * _motion.AngularAcceleration;
+            Vector3 localAngularAcceleration = Quaternion.Inverse(rotation) * (_motion.AngularVelocityChange / deltaTime);
             drivingX -= SloshMath.RotationCouplingAcceleration(_rotationCoupling, FillDepth, localAngularAcceleration.z);
             drivingZ += SloshMath.RotationCouplingAcceleration(_rotationCoupling, FillDepth, localAngularAcceleration.x);
 
-            // Total damping per axis: physical viscous + residual (game feel) + amplitude-dependent (run-up and
-            // breaking grow with wave height). The amplitude is the oscillation's envelope, so damping does not
-            // flicker as the slope swings through zero. It is held constant over this frame's sub-steps.
-            DampingRatioX = TotalDamping(ViscousDampingRatioX, SloshMath.SlopeAmplitude(_axisX, NaturalFrequencyX));
-            DampingRatioZ = TotalDamping(ViscousDampingRatioZ, SloshMath.SlopeAmplitude(_axisZ, NaturalFrequencyZ));
-
-            SloshMath.Step(ref _axisX, NaturalFrequencyX, DampingRatioX, drivingX, deltaTime);
-            SloshMath.Step(ref _axisZ, NaturalFrequencyZ, DampingRatioZ, drivingZ, deltaTime);
+            DampingRatioX = AdvanceAxis(_modesX, _frequencyX, _viscousDampingX, _forcingX, innerSize.x, drivingX, deltaTime);
+            DampingRatioZ = AdvanceAxis(_modesZ, _frequencyZ, _viscousDampingZ, _forcingZ, innerSize.z, drivingZ, deltaTime);
         }
 
-        private float TotalDamping(float viscousDampingRatio, float slopeAmplitude)
+        /// <summary>
+        /// Advances all modes along one axis. Returns the total damping ratio used for the first mode.
+        /// </summary>
+        private float AdvanceAxis(SloshModeState[] modes, float[] frequency, float[] viscousDamping, float[] forcing,
+            float length, float drivingAcceleration, float deltaTime)
         {
-            float total = viscousDampingRatio + _residualDampingRatio +
-                          SloshMath.AmplitudeDamping(_amplitudeDamping, slopeAmplitude);
-            return Mathf.Clamp(total, 0f, SloshMath.MaximumDampingRatio);
+            // Amplitude-dependent damping from the wave height at the wall relative to the tank length. The wall
+            // height is bounded by the sum of mode envelopes; envelopes do not flicker through zero each swing.
+            float wallHeight = 0f;
+            for (int i = 0; i < ModeCount; i++)
+            {
+                wallHeight += SloshMath.ModeEnvelope(modes[i], frequency[i]);
+            }
+
+            float amplitudeDamping = SloshMath.AmplitudeDamping(_amplitudeDamping, wallHeight / Mathf.Max(length, 1e-4f));
+
+            float firstModeDamping = 0f;
+            for (int i = 0; i < ModeCount; i++)
+            {
+                float damping = Mathf.Clamp(viscousDamping[i] + _residualDampingRatio + amplitudeDamping, 0f,
+                    SloshMath.MaximumDampingRatio);
+                if (i == 0)
+                {
+                    firstModeDamping = damping;
+                }
+
+                // β̈ + 2ζωβ̇ + ω²β = Qₘ·a
+                SloshMath.StepMode(ref modes[i], frequency[i], damping, forcing[i] * drivingAcceleration, deltaTime);
+            }
+
+            return firstModeDamping;
         }
 
         /// <summary>
@@ -352,7 +477,7 @@ namespace EnhancedFishtanks.Liquid
 
         private static float ClampViscosity(float value)
         {
-            // Zero viscosity would mean zero damping (endless slosh); 1 m²/s is far beyond any pourable liquid and the
+            // Zero viscosity would mean no viscous damping at all; 1 m²/s is far beyond any pourable liquid and the
             // damping clamp has long saturated there.
             return Mathf.Clamp(value, 1e-8f, 1f);
         }
@@ -388,17 +513,42 @@ namespace EnhancedFishtanks.Liquid
                 : new Vector3(center.x, VolumeMath.FillHeight(center.y, verticalHalfExtent, _fillLevel01), center.z);
             Vector3 normal = Application.isPlaying ? SurfaceNormal : Vector3.up;
 
-            // Cyan: the mean surface as a square sized to the tank's footprint, tilted with the slosh.
+            // Cyan: the mean surface plane as a square sized to the tank's footprint.
             float size = 2f * Mathf.Max(box.HalfExtents.x, box.HalfExtents.z);
             Gizmos.color = new Color(0.2f, 0.9f, 1f, 0.8f);
             Gizmos.matrix = Matrix4x4.TRS(point, Quaternion.FromToRotation(Vector3.up, normal), Vector3.one);
             Gizmos.DrawWireCube(Vector3.zero, new Vector3(size, 0f, size));
             Gizmos.matrix = Matrix4x4.identity;
 
-            // White: the fill point and the surface normal.
+            // White: the fill point and the mean normal.
             Gizmos.color = Color.white;
             Gizmos.DrawWireSphere(point, 0.015f);
             Gizmos.DrawLine(point, point + 0.15f * normal);
+
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            // Yellow: the actual modal surface profile along the tank's X axis through the centre.
+            Gizmos.color = Color.yellow;
+            Transform tank = box.transform;
+            Vector3 axis = tank.rotation * Vector3.right;
+            const int segments = 24;
+            Vector3 previous = Vector3.zero;
+            for (int i = 0; i <= segments; i++)
+            {
+                float x = (i / (float)segments - 0.5f) * box.InnerSize.x;
+                Vector3 onPlane = new Vector3(tank.position.x, point.y, tank.position.z) +
+                                  Vector3.ProjectOnPlane(axis, Vector3.up).normalized * x;
+                Vector3 sample = onPlane + Vector3.up * SurfaceHeightOffset(onPlane);
+                if (i > 0)
+                {
+                    Gizmos.DrawLine(previous, sample);
+                }
+
+                previous = sample;
+            }
         }
     }
 }

@@ -123,6 +123,33 @@ namespace EnhancedFishtanks
         }
 
         /// <summary>
+        /// Height of the curved first-mode surface above the mean (tilted) plane, at position x across a tank of
+        /// half length h along one axis (m).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The first antisymmetric sloshing mode of a rectangular tank has the free-surface shape
+        /// η(x) = A·sin(πx/L) (Dodge 2000), not a straight line. Choosing A = s·L/2 makes it meet the walls at the
+        /// same heights as the plane of slope s, so the offset from the plane is
+        /// </para>
+        /// <para>  δ(x) = s·(h·sin(πx/(2h)) − x),   h = L/2</para>
+        /// <para>
+        /// It is zero at the centre and at both walls, odd in x (so it adds no volume), and at most about
+        /// 0.105·|s|·L in magnitude. Outside the tank x is clamped, so the offset is zero there. The liquid shader
+        /// evaluates the same expression (LiquidCommon.hlsl, SurfaceOffset).
+        /// </para>
+        /// </remarks>
+        /// <param name="slope">Mean slope s along the axis.</param>
+        /// <param name="halfLength">Half the tank length along the axis, h (m).</param>
+        /// <param name="x">Position across the tank, measured from its centre (m).</param>
+        public static float FirstModeOffset(float slope, float halfLength, float x)
+        {
+            float h = Mathf.Max(halfLength, 1e-4f);
+            float q = Mathf.Clamp(x, -h, h);
+            return slope * (h * Mathf.Sin(0.5f * Mathf.PI * q / h) - q);
+        }
+
+        /// <summary>
         /// Scales both slopes down (softly) so the sloshing surface never rises above the container's top or sinks
         /// below its floor.
         /// </summary>

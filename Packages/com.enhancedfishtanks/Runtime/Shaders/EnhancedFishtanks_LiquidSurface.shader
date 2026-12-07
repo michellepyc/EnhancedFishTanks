@@ -14,6 +14,7 @@ Shader "EnhancedFishtanks/LiquidSurface"
         [HideInInspector] _SurfacePoint ("Surface Point", Vector) = (0, 0, 0, 0)
         [HideInInspector] _SurfaceNormal ("Surface Normal", Vector) = (0, 1, 0, 0)
         [HideInInspector] _BoxHalfExtents ("Box Half Extents", Vector) = (0.5, 0.3, 0.25, 0)
+        [HideInInspector] _SurfaceSlopes ("Surface Slopes", Vector) = (0, 0, 0, 0)
     }
 
     SubShader
@@ -62,7 +63,8 @@ Shader "EnhancedFishtanks/LiquidSurface"
                     discard;
                 }
 
-                // 2. Ray C -> B (back-face fragment) against the plane: t = −height(C) / (r · n).
+                // 2. Ray C -> B (back-face fragment) against the surface: first the mean plane,
+                //    t = −height(C) / (r · n), then refined onto the curved first-mode surface.
                 //    The hit must lie between the camera and the back face.
                 float3 toBackFace = input.positionWS - cameraWS;
                 float backFaceDistance = length(toBackFace);
@@ -73,7 +75,7 @@ Shader "EnhancedFishtanks/LiquidSurface"
                     discard; // parallel to the plane or moving away from it
                 }
 
-                float t = -cameraHeight / rate;
+                float t = RefineSurfaceHit(cameraWS, rayWS, -cameraHeight / rate);
                 if (t <= 0.0 || t >= backFaceDistance)
                 {
                     discard;
@@ -98,7 +100,9 @@ Shader "EnhancedFishtanks/LiquidSurface"
                 half bodyAlpha = LiquidOpacity(thickness) * _WaterColor.a;
 
                 // Surface tint grows towards grazing angles (fresnel); a Blinn-Phong highlight from the main light
-                // makes the flat surface readable.
+                // makes the surface readable. Both use the curved surface's own normal, so the highlight slides
+                // across the water as it sloshes.
+                normalWS = SurfaceNormalAt(hitWS);
                 float3 viewWS = -rayWS;
                 half fresnel = FresnelWeight(normalWS, viewWS);
                 half surfaceMix = saturate(_SurfaceColor.a * (0.35 + 0.65 * fresnel));

@@ -107,6 +107,35 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
+        public void FirstModeOffset_MeetsWallsAtPlaneHeights_AddsNoVolume_AndIsBounded()
+        {
+            const float slope = 0.3f;
+            const float half = 0.5f;
+
+            // Zero at the centre, at both walls, and beyond them.
+            Assert.AreEqual(0f, SloshMath.FirstModeOffset(slope, half, 0f), 1e-6f);
+            Assert.AreEqual(0f, SloshMath.FirstModeOffset(slope, half, half), 1e-6f);
+            Assert.AreEqual(0f, SloshMath.FirstModeOffset(slope, half, -half), 1e-6f);
+            Assert.AreEqual(0f, SloshMath.FirstModeOffset(slope, half, 2f), 1e-6f);
+
+            // Odd in x, so it integrates to zero across the tank: the curved surface holds the same volume.
+            float integral = 0f;
+            float largest = 0f;
+            const int samples = 2000;
+            for (int i = 0; i < samples; i++)
+            {
+                float x = -half + (i + 0.5f) * (2f * half / samples);
+                float offset = SloshMath.FirstModeOffset(slope, half, x);
+                integral += offset * (2f * half / samples);
+                largest = Mathf.Max(largest, Mathf.Abs(offset));
+            }
+
+            Assert.AreEqual(0f, integral, 1e-5f);
+            // Analytic maximum: at cos(πx/L) = 2/π, |δ| ≈ 0.1053·|s|·L.
+            Assert.AreEqual(0.1053f * slope * 2f * half, largest, 1e-3f);
+        }
+
+        [Test]
         public void HeadroomClamp_KeepsHighestCornerInsideContainer()
         {
             // 1.0 × 0.5 m footprint, 80 % of 0.6 m: 0.12 m to the top.

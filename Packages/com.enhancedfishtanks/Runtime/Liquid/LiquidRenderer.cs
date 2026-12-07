@@ -29,6 +29,7 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int SurfaceNormalId = Shader.PropertyToID("_SurfaceNormal");
         private static readonly int WorldToContainerId = Shader.PropertyToID("_WorldToContainer");
         private static readonly int BoxHalfExtentsId = Shader.PropertyToID("_BoxHalfExtents");
+        private static readonly int SurfaceSlopesId = Shader.PropertyToID("_SurfaceSlopes");
         private static readonly int WaterColorId = Shader.PropertyToID("_WaterColor");
         private static readonly int SurfaceColorId = Shader.PropertyToID("_SurfaceColor");
         private static readonly int AbsorptionId = Shader.PropertyToID("_Absorption");
@@ -182,17 +183,26 @@ namespace EnhancedFishtanks.Liquid
             Vector4 surfacePoint = point;
             Vector4 surfaceNormal = normal.normalized;
 
-            Apply(_surfaceMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents);
-            Apply(_bodyMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents);
+            // Slopes shape the curved first-mode surface around the mean plane. Without a LiquidSlosh (or with a
+            // non-finite value) the surface is drawn flat.
+            Vector4 slopes = Vector4.zero;
+            if (_slosh != null && float.IsFinite(_slosh.SlopeX) && float.IsFinite(_slosh.SlopeZ))
+            {
+                slopes = new Vector4(_slosh.SlopeX, _slosh.SlopeZ, 0f, 0f);
+            }
+
+            Apply(_surfaceMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, slopes);
+            Apply(_bodyMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, slopes);
         }
 
         private static void Apply(Material material, Vector4 surfacePoint, Vector4 surfaceNormal,
-            Matrix4x4 worldToContainer, Vector4 halfExtents)
+            Matrix4x4 worldToContainer, Vector4 halfExtents, Vector4 slopes)
         {
             material.SetVector(SurfacePointId, surfacePoint);
             material.SetVector(SurfaceNormalId, surfaceNormal);
             material.SetMatrix(WorldToContainerId, worldToContainer);
             material.SetVector(BoxHalfExtentsId, halfExtents);
+            material.SetVector(SurfaceSlopesId, slopes);
         }
 
         private static bool IsFinite(Quaternion q)

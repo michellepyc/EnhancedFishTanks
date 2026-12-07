@@ -343,7 +343,8 @@ MonoBehaviour:
   _fillLevel01: 0.8
   _preset: {fileID: 11400000, guid: f651727ddc16e499ab7390e3f35a0fb4, type: 2}
   _kinematicViscosity: 0.000001
-  _referenceDampingRatio: 0.1
+  _residualDampingRatio: 0.05
+  _amplitudeDamping: 8
   _rotationCoupling: 0.5
   _maxSlopeDegrees: 20
 --- !u!1 &6207218709568997503

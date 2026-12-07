@@ -49,7 +49,7 @@ namespace EnhancedFishtanks.Tests
             Assert.That(peak, Is.GreaterThan(0.05f), "impulse did not tilt the surface");
 
             start = Time.time;
-            while (Time.time - start < 5f)
+            while (Time.time - start < 8f)
             {
                 yield return null;
             }
@@ -114,29 +114,36 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
-        public IEnumerator Oil_SettlesFasterThanWater()
+        public IEnumerator Oil_SettlesFasterThanWater_InASmallContainer()
         {
+            // Viscous damping only differs strongly between liquids in small containers (in a 1 m tank water and oil
+            // are both lightly damped), so this compares two 8 cm cubes, the size of a cup.
+            var cupSize = new Vector3(0.08f, 0.08f, 0.08f);
             (LiquidSlosh water, ScriptedTankMotion waterMotion) =
-                CreateTank(new Vector3(-2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
-            (LiquidSlosh oil, ScriptedTankMotion oilMotion) = CreateTank(new Vector3(2f, 0f, 0f), OilViscosity);
+                CreateTank(new Vector3(-2f, 0f, 0f), SloshMath.WaterKinematicViscosity, cupSize);
+            (LiquidSlosh oil, ScriptedTankMotion oilMotion) = CreateTank(new Vector3(2f, 0f, 0f), OilViscosity, cupSize);
+            waterMotion.ImpulseDisplacement = new Vector3(0.03f, 0f, 0f);
+            oilMotion.ImpulseDisplacement = new Vector3(0.03f, 0f, 0f);
             waterMotion.Play();
             oilMotion.Play();
 
-            // Identical impulses; compare the largest slope in the window 2–3 s after the start.
+            Assert.That(oil.ViscousDampingRatioX, Is.GreaterThan(5f * water.ViscousDampingRatioX));
+
+            // Identical impulses; compare the largest slope in the window 1.5–2.5 s after the start.
             float waterLate = 0f;
             float oilLate = 0f;
             float start = Time.time;
-            while (Time.time - start < 3f)
+            while (Time.time - start < 2.5f)
             {
                 yield return null;
-                if (Time.time - start > 2f)
+                if (Time.time - start > 1.5f)
                 {
                     waterLate = Mathf.Max(waterLate, Mathf.Abs(water.SlopeX));
                     oilLate = Mathf.Max(oilLate, Mathf.Abs(oil.SlopeX));
                 }
             }
 
-            Assert.That(oilLate, Is.LessThan(0.25f * waterLate), $"oil {oilLate:F4} vs water {waterLate:F4}");
+            Assert.That(oilLate, Is.LessThan(0.5f * waterLate), $"oil {oilLate:F4} vs water {waterLate:F4}");
         }
 
         [UnityTest]
@@ -159,7 +166,8 @@ namespace EnhancedFishtanks.Tests
             Assert.AreEqual(Vector3.up, slosh.SurfaceNormal);
         }
 
-        private (LiquidSlosh, ScriptedTankMotion) CreateTank(Vector3 position, float viscosity)
+        private (LiquidSlosh, ScriptedTankMotion) CreateTank(Vector3 position, float viscosity,
+            Vector3? innerSize = null)
         {
             // Built inactive so the configuration is complete before Awake/OnEnable run.
             var tank = new GameObject("SloshTestTank");
@@ -170,7 +178,11 @@ namespace EnhancedFishtanks.Tests
             var motion = tank.AddComponent<ScriptedTankMotion>();
             motion.Mode = ScriptedTankMotion.MotionMode.Impulse;
             tank.AddComponent<TankMotionState>();
-            tank.AddComponent<BoxTankVolume>();
+            var volume = tank.AddComponent<BoxTankVolume>();
+            if (innerSize.HasValue)
+            {
+                volume.InnerSize = innerSize.Value;
+            }
             var slosh = tank.AddComponent<LiquidSlosh>();
             slosh.KinematicViscosity = viscosity;
 

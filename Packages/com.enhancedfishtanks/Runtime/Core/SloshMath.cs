@@ -58,7 +58,7 @@ namespace EnhancedFishtanks
         /// <summary>Shallowest fill depth used in the frequency formulas (m); below it they degenerate to zero.</summary>
         public const float MinimumDepth = 0.005f;
 
-        /// <summary>Largest allowed damping ratio. Beyond 2 the model is heavily overdamped and the √ν scaling is meaningless.</summary>
+        /// <summary>Largest allowed damping ratio. Beyond 2 the liquid is so overdamped that more makes no visible difference.</summary>
         public const float MaximumDampingRatio = 2f;
 
         /// <summary>Longest integration sub-step, in seconds.</summary>
@@ -94,20 +94,102 @@ namespace EnhancedFishtanks
         }
 
         /// <summary>
-        /// Damping ratio ζ for a liquid of kinematic viscosity ν: ζ = clamp(ζ_ref · √(ν / ν_water), 0, 2).
+        /// Viscous damping ratio of the first sloshing mode along one axis of a rectangular tank, from the laminar
+        /// boundary layer on the wetted walls and bottom (Keulegan 1959, as given by Faltinsen &amp; Timokha 2009).
         /// </summary>
         /// <remarks>
-        /// APPROXIMATION. Viscous damping of sloshing comes mostly from the thin boundary layer at the walls,
-        /// whose thickness grows like √(ν/ω), so damping scales roughly with √ν for low-viscosity liquids. That
-        /// scaling does not hold for very viscous liquids, hence the clamp. ζ_ref is a tunable game-feel value
-        /// for water (real water in small tanks damps more slowly); see the write-up's limitations section.
+        /// <para>  ζ = √(ν / (2 w² ω)) · [ w/b + 1 + 2π(½ − h/w) / sinh(2πh/w) ]</para>
+        /// <para>
+        /// w is the length along the sloshing direction, b the breadth across it, h the depth. The w/b term is the
+        /// two side walls parallel to the motion, the 1 the end walls, the last term the bottom. Theory gives a lower
+        /// bound: experiments measure about 1.5× more (Bäuerlein &amp; Avila 2021, 0.5 m water tank: 8.4·10⁻³ measured
+        /// against 5.57·10⁻³ predicted), because it omits bulk, surface-tension and free-surface effects.
+        /// </para>
         /// </remarks>
         /// <param name="kinematicViscosity">ν (m²/s).</param>
-        /// <param name="referenceDampingRatio">ζ_ref: the damping ratio used for water.</param>
-        public static float DampingRatioFromViscosity(float kinematicViscosity, float referenceDampingRatio)
+        /// <param name="length">Tank length along the sloshing direction, w (m).</param>
+        /// <param name="breadth">Tank breadth across the sloshing direction, b (m).</param>
+        /// <param name="depth">Liquid depth, h (m); clamped to at least <see cref="MinimumDepth"/>.</param>
+        /// <param name="naturalFrequency">ω of the mode (rad/s).</param>
+        public static float RectangularViscousDamping(float kinematicViscosity, float length, float breadth,
+            float depth, float naturalFrequency)
         {
-            float ratio = Mathf.Max(kinematicViscosity, 0f) / WaterKinematicViscosity;
-            return Mathf.Clamp(Mathf.Max(referenceDampingRatio, 0f) * Mathf.Sqrt(ratio), 0f, MaximumDampingRatio);
+            float nu = Mathf.Max(kinematicViscosity, 0f);
+            float w = Mathf.Max(length, 1e-4f);
+            float b = Mathf.Max(breadth, 1e-4f);
+            float h = Mathf.Max(depth, MinimumDepth);
+            float omega = Mathf.Max(naturalFrequency, 1e-3f);
+            float bottom = 2f * Mathf.PI * (0.5f - h / w) / Sinh(2f * Mathf.PI * h / w);
+            return Mathf.Sqrt(nu / (2f * w * w * omega)) * (w / b + 1f + bottom);
+        }
+
+        /// <summary>
+        /// Viscous damping ratio of the first sloshing mode of an upright, flat-bottomed circular cylinder
+        /// (Stephens et al. 1962, Dodge 2000 eq. 2.7a).
+        /// </summary>
+        /// <remarks>
+        /// <para>  ζ = 0.83 · √Re₁ · tanh(1.84 h/R) · [1 + 2(1 − h/R) / cosh(3.68 h/R)],   Re₁ = ν / (g^½ R^(3/2))</para>
+        /// <para>
+        /// Re₁ is an inverse Reynolds number based on the velocity scale √(gR). Measured damping matches this
+        /// correlation while the wave height at the wall stays below about 0.1R (Dodge 2000, §2).
+        /// </para>
+        /// </remarks>
+        /// <param name="kinematicViscosity">ν (m²/s).</param>
+        /// <param name="radius">Cylinder radius, R (m).</param>
+        /// <param name="depth">Liquid depth, h (m); clamped to at least <see cref="MinimumDepth"/>.</param>
+        public static float CylindricalViscousDamping(float kinematicViscosity, float radius, float depth)
+        {
+            float r = Mathf.Max(radius, 1e-4f);
+            float depthRatio = Mathf.Max(depth, MinimumDepth) / r;
+            float inverseReynolds = Mathf.Max(kinematicViscosity, 0f) / (Mathf.Sqrt(Gravity) * Mathf.Pow(r, 1.5f));
+            return 0.83f * Mathf.Sqrt(inverseReynolds) * Tanh(1.84f * depthRatio) *
+                   (1f + 2f * (1f - depthRatio) / Cosh(3.68f * depthRatio));
+        }
+
+        /// <summary>
+        /// Damping ratio from viscous dissipation in the body of the liquid: ζ = 2νk² / ω.
+        /// </summary>
+        /// <remarks>
+        /// A gravity wave of wavenumber k loses amplitude at the rate 2νk² to internal viscous stresses (Lamb 1932,
+        /// §348). Negligible for water in large tanks; it matters for viscous liquids in small containers (honey
+        /// in a bottle), where it exceeds the boundary-layer term.
+        /// </remarks>
+        /// <param name="kinematicViscosity">ν (m²/s).</param>
+        /// <param name="wavenumber">k of the mode (1/m): π/L for a rectangular tank, 1.8412/R for a cylinder.</param>
+        /// <param name="naturalFrequency">ω of the mode (rad/s).</param>
+        public static float BulkViscousDamping(float kinematicViscosity, float wavenumber, float naturalFrequency)
+        {
+            return 2f * Mathf.Max(kinematicViscosity, 0f) * wavenumber * wavenumber /
+                   Mathf.Max(naturalFrequency, 1e-3f);
+        }
+
+        /// <summary>
+        /// Extra damping ratio from large-amplitude effects (steep run-up at the walls, wave breaking, splashing):
+        /// ζ = c · A/2, where A is the slope amplitude, so A/2 is the wave height at the wall relative to the tank
+        /// length.
+        /// </summary>
+        /// <remarks>
+        /// Linear viscous theory holds only for small waves; experiments find damping rising with amplitude as the
+        /// motion becomes steep and breaks (Dodge 2000: noticeably nonlinear above a wall amplitude of about 10 % of
+        /// the tank size; Bäuerlein &amp; Avila 2021). Modelling that rise as proportional to amplitude follows the
+        /// amplitude-dependent damping used in equivalent mechanical models of sloshing tanks. The coefficient c
+        /// has no universal value: it is a tuning parameter, see the write-up.
+        /// </remarks>
+        /// <param name="coefficient">c (dimensionless).</param>
+        /// <param name="slopeAmplitude">Envelope amplitude A of the slope oscillation (dimensionless).</param>
+        public static float AmplitudeDamping(float coefficient, float slopeAmplitude)
+        {
+            return Mathf.Max(coefficient, 0f) * 0.5f * Mathf.Abs(slopeAmplitude);
+        }
+
+        /// <summary>
+        /// Envelope amplitude of an oscillator from its state: A = √(s² + (ṡ/ω)²). For s = A·cos(ωt) this equals
+        /// A at every instant, so it measures how big the slosh is without flickering through zero each swing.
+        /// </summary>
+        public static float SlopeAmplitude(SloshAxisState state, float naturalFrequency)
+        {
+            float rateTerm = state.SlopeRate / Mathf.Max(naturalFrequency, 1e-3f);
+            return Mathf.Sqrt(state.Slope * state.Slope + rateTerm * rateTerm);
         }
 
         /// <summary>
@@ -254,6 +336,20 @@ namespace EnhancedFishtanks
         public static float RotationCouplingAcceleration(float coupling, float depth, float angularAcceleration)
         {
             return coupling * 0.5f * Mathf.Max(depth, 0f) * angularAcceleration;
+        }
+
+        /// <summary>Hyperbolic sine, saturating beyond |x| = 40 (where it already exceeds 10¹⁷) to stay finite.</summary>
+        public static float Sinh(float x)
+        {
+            float clamped = Mathf.Clamp(x, -40f, 40f);
+            return 0.5f * (Mathf.Exp(clamped) - Mathf.Exp(-clamped));
+        }
+
+        /// <summary>Hyperbolic cosine, saturating beyond |x| = 40 to stay finite.</summary>
+        public static float Cosh(float x)
+        {
+            float clamped = Mathf.Clamp(x, -40f, 40f);
+            return 0.5f * (Mathf.Exp(clamped) + Mathf.Exp(-clamped));
         }
 
         /// <summary>Hyperbolic tangent that stays finite for any finite input (saturates beyond |x| = 20).</summary>

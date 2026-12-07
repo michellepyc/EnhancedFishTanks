@@ -5,12 +5,13 @@ namespace EnhancedFishtanks.Tests
 {
     /// <summary>
     /// Checks the slosh model: frequency sanity values, the quasi-static steady state s = −a/g, free decay with the
-    /// expected exp(−ζωt) envelope, frame-rate independence, the soft slope clamp, and overdamped honey.
+    /// expected exp(−ζωt) envelope, frame-rate independence, the soft slope clamp, the published viscous damping
+    /// formulas, amplitude-dependent damping, and heavily damped honey in a bottle.
     /// </summary>
     public class SloshMathTests
     {
-        // Damping-ratio reference for water used throughout the tests (the default game-feel value).
-        private const float WaterReferenceDamping = 0.03f;
+        // A light damping ratio for the integrator tests (decay, frame-rate independence).
+        private const float TestDampingRatio = 0.03f;
 
         [TestCase(1.0f, 0.48f, 5.29f)]
         [TestCase(0.5f, 0.48f, 7.83f)]
@@ -54,7 +55,7 @@ namespace EnhancedFishtanks.Tests
         {
             // Release from s = 0.1 at rest and compare each positive peak with 0.1·exp(−ζωt).
             float omega = SloshMath.RectangularFrequency(1f, 0.48f);
-            const float zeta = WaterReferenceDamping;
+            const float zeta = TestDampingRatio;
             const float dt = 1f / 240f;
             var state = new SloshAxisState { Slope = 0.1f };
 
@@ -175,30 +176,112 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
-        public void Honey_IsOverdamped_NoZeroCrossing()
+        public void KeuleganDamping_ReproducesPublishedValue()
         {
-            // ν ≈ 2e-3 m²/s gives ζ = 0.03·√2000 ≈ 1.34 > 1.
-            float zeta = SloshMath.DampingRatioFromViscosity(2e-3f, WaterReferenceDamping);
-            Assert.That(zeta, Is.GreaterThan(1f));
-
-            float omega = SloshMath.RectangularFrequency(1f, 0.48f);
-            var state = new SloshAxisState { Slope = 0.1f };
-            for (int i = 0; i < 60 * 10; i++)
-            {
-                SloshMath.Step(ref state, omega, zeta, 0f, 1f / 60f);
-                Assert.That(state.Slope, Is.GreaterThanOrEqualTo(0f), "overdamped slope crossed zero");
-            }
-
-            Assert.That(state.Slope, Is.LessThan(0.01f));
+            // Bäuerlein & Avila (2021): water, w = 0.5 m, b = 0.05 m, h = 0.4 m, ω = 7.80 rad/s → γ₁ = 5.57·10⁻³.
+            float zeta = SloshMath.RectangularViscousDamping(1e-6f, 0.5f, 0.05f, 0.4f, 7.80f);
+            Assert.AreEqual(5.57e-3f, zeta, 0.02f * 5.57e-3f);
         }
 
         [Test]
-        public void DampingFromViscosity_ScalesWithRootViscosity_AndClamps()
+        public void StephensDamping_ReachesDeepLiquidLimit()
         {
-            Assert.AreEqual(WaterReferenceDamping, SloshMath.DampingRatioFromViscosity(1e-6f, WaterReferenceDamping), 1e-6f);
-            // Oil, ν ≈ 9e-5: 0.03 · √90 ≈ 0.285.
-            Assert.AreEqual(0.03f * Mathf.Sqrt(90f), SloshMath.DampingRatioFromViscosity(9e-5f, WaterReferenceDamping), 1e-4f);
-            Assert.AreEqual(SloshMath.MaximumDampingRatio, SloshMath.DampingRatioFromViscosity(1f, WaterReferenceDamping));
+            // Deep liquid (h ≫ R): ζ → 0.83·√Re₁, Re₁ = ν / (g^½ R^(3/2)) (Dodge 2000, eq. 2.7b).
+            const float nu = 1e-6f;
+            const float radius = 0.04f;
+            float expected = 0.83f * Mathf.Sqrt(nu / (Mathf.Sqrt(SloshMath.Gravity) * Mathf.Pow(radius, 1.5f)));
+            Assert.AreEqual(expected, SloshMath.CylindricalViscousDamping(nu, radius, 10f * radius), 1e-5f);
+        }
+
+        [Test]
+        public void ViscousDamping_OrdersLiquids_AndScalesWithRootViscosity()
+        {
+            float omega = SloshMath.RectangularFrequency(1f, 0.48f);
+            float water = SloshMath.RectangularViscousDamping(1e-6f, 1f, 0.5f, 0.48f, omega);
+            float oil = SloshMath.RectangularViscousDamping(9e-5f, 1f, 0.5f, 0.48f, omega);
+            float honey = SloshMath.RectangularViscousDamping(2e-3f, 1f, 0.5f, 0.48f, omega);
+
+            // Real water in a 1 m tank is very lightly damped (~0.001): linear theory alone rings for minutes.
+            Assert.That(water, Is.InRange(5e-4f, 2e-3f));
+            Assert.That(water, Is.LessThan(oil));
+            Assert.That(oil, Is.LessThan(honey));
+            // Boundary-layer damping scales exactly with √ν.
+            Assert.AreEqual(Mathf.Sqrt(90f), oil / water, 1e-3f);
+        }
+
+        [Test]
+        public void Honey_InBottle_IsHeavilyDamped()
+        {
+            // A 4 cm-radius bottle filled 7 cm deep with honey (ν ≈ 2e-3 m²/s): wall plus bulk damping ≈ 0.63, so a
+            // release from rest overshoots by only a few percent. (In a 1 m tank honey is far less damped: the
+            // contrast between liquids is a small-container effect.)
+            const float radius = 0.04f;
+            const float depth = 0.07f;
+            const float honey = 2e-3f;
+            float omega = SloshMath.CylindricalFrequency(radius, depth);
+            float zeta = SloshMath.CylindricalViscousDamping(honey, radius, depth) +
+                         SloshMath.BulkViscousDamping(honey, SloshMath.CylinderFirstModeRoot / radius, omega);
+            Assert.That(zeta, Is.GreaterThan(0.5f));
+
+            var state = new SloshAxisState { Slope = 0.1f };
+            float deepestOvershoot = 0f;
+            for (int i = 0; i < 240 * 3; i++)
+            {
+                SloshMath.Step(ref state, omega, zeta, 0f, 1f / 240f);
+                deepestOvershoot = Mathf.Min(deepestOvershoot, state.Slope);
+            }
+
+            Assert.That(-deepestOvershoot, Is.LessThan(0.1f * 0.1f), "overshoot above 10 %");
+            Assert.That(Mathf.Abs(state.Slope), Is.LessThan(1e-3f));
+        }
+
+        [Test]
+        public void AmplitudeDamping_GrowsWithAmplitude_AndEnvelopeIsSteady()
+        {
+            Assert.AreEqual(0f, SloshMath.AmplitudeDamping(8f, 0f));
+            Assert.AreEqual(8f * 0.5f * 0.2f, SloshMath.AmplitudeDamping(8f, 0.2f), 1e-6f);
+            Assert.That(SloshMath.AmplitudeDamping(8f, 0.2f), Is.GreaterThan(SloshMath.AmplitudeDamping(8f, 0.05f)));
+
+            // For s = A·cos(ωt), ṡ = −Aω·sin(ωt), the envelope is A at every phase.
+            const float amplitude = 0.15f;
+            const float omega = 5.29f;
+            for (float phase = 0f; phase < 2f * Mathf.PI; phase += 0.3f)
+            {
+                var state = new SloshAxisState
+                {
+                    Slope = amplitude * Mathf.Cos(phase),
+                    SlopeRate = -amplitude * omega * Mathf.Sin(phase)
+                };
+                Assert.AreEqual(amplitude, SloshMath.SlopeAmplitude(state, omega), 1e-5f);
+            }
+        }
+
+        [Test]
+        public void AmplitudeDamping_KillsLargeSloshFasterThanSmall()
+        {
+            // Envelope decay dA/dt = −ω·ζ(A)·A with ζ(A) = ζ₀ + c·A/2: the first halving from a big slosh takes much
+            // less time than the halving of a small one, as in real tanks.
+            float omega = SloshMath.RectangularFrequency(1f, 0.48f);
+            float bigHalving = HalvingTime(0.24f, omega);
+            float smallHalving = HalvingTime(0.01f, omega);
+            Assert.That(bigHalving, Is.LessThan(0.5f * smallHalving));
+        }
+
+        private static float HalvingTime(float startAmplitude, float omega)
+        {
+            const float baseDamping = 0.05f;
+            const float coefficient = 8f;
+            const float dt = 1f / 240f;
+            var state = new SloshAxisState { Slope = startAmplitude };
+            float t = 0f;
+            while (SloshMath.SlopeAmplitude(state, omega) > 0.5f * startAmplitude && t < 60f)
+            {
+                float zeta = baseDamping + SloshMath.AmplitudeDamping(coefficient, SloshMath.SlopeAmplitude(state, omega));
+                SloshMath.Step(ref state, omega, zeta, 0f, dt);
+                t += dt;
+            }
+
+            return t;
         }
 
         private static float Simulate(int frameRate, float omega, out float peak)
@@ -209,7 +292,7 @@ namespace EnhancedFishtanks.Tests
             for (int i = 0; i < frameRate * 2; i++)
             {
                 float a = i < frameRate / 2 ? 2f : 0f;
-                SloshMath.Step(ref state, omega, WaterReferenceDamping, a, dt);
+                SloshMath.Step(ref state, omega, TestDampingRatio, a, dt);
                 peak = Mathf.Max(peak, Mathf.Abs(state.Slope));
             }
 

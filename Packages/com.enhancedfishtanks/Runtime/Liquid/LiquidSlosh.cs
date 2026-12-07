@@ -18,7 +18,10 @@ namespace EnhancedFishtanks.Liquid
     /// write-up's limitations section.</item>
     /// <item>The measured acceleration is projected onto the tank's two horizontal axes, and each axis' surface
     /// slope is advanced with the first-mode slosh model in <see cref="SloshMath"/>: natural frequency from the
-    /// tank length and liquid depth, damping from viscosity.</item>
+    /// tank length and liquid depth. Damping per axis is the sum of the physical viscous damping (Keulegan's
+    /// boundary-layer formula plus bulk dissipation, from the liquid's viscosity and the tank's size), a small
+    /// residual game-feel term, and a term growing with slosh amplitude that stands for run-up and wave breaking.
+    /// Big sloshes therefore die within a swing or two while small sway lingers briefly, as in real tanks.</item>
     /// <item>The surface normal tilts by the slopes: n = normalize(up − s_x·x̂_h − s_z·ẑ_h), where x̂_h, ẑ_h are
     /// the tank's X and Z axes projected onto the horizontal plane. The slopes are soft-clamped twice: to a
     /// maximum tilt angle, and so the surface's highest corner never rises past the top of the container (or
@@ -53,10 +56,14 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _kinematicViscosity = SloshMath.WaterKinematicViscosity;
 
-        [Tooltip("Damping ratio used for water; other liquids scale it by √(ν/ν_water). A game-feel value: 0.1 lets " +
-                 "water settle within two or three swings.")]
+        [Tooltip("Game-feel damping ratio added to the physical viscous damping. Stands in for dissipation the " +
+                 "formulas omit (surface tension, contact line, higher modes) so small sway fades out.")]
         [SerializeField]
-        private float _referenceDampingRatio = 0.1f;
+        private float _residualDampingRatio = 0.05f;
+
+        [Tooltip("How fast damping grows with slosh amplitude (run-up and breaking at the walls). 0 = linear theory.")]
+        [SerializeField]
+        private float _amplitudeDamping = 8f;
 
         [Tooltip("Heuristic strength of slosh driven by the tank's angular acceleration (0 disables it).")]
         [SerializeField]
@@ -109,8 +116,17 @@ namespace EnhancedFishtanks.Liquid
             set => _kinematicViscosity = ClampViscosity(value);
         }
 
-        /// <summary>Damping ratio ζ currently in use (from viscosity).</summary>
-        public float DampingRatio => SloshMath.DampingRatioFromViscosity(KinematicViscosity, _referenceDampingRatio);
+        /// <summary>Physical viscous damping ratio along the tank's X axis this frame (boundary layer + bulk).</summary>
+        public float ViscousDampingRatioX { get; private set; }
+
+        /// <summary>Physical viscous damping ratio along the tank's Z axis this frame (boundary layer + bulk).</summary>
+        public float ViscousDampingRatioZ { get; private set; }
+
+        /// <summary>Total damping ratio used along X this frame (viscous + residual + amplitude-dependent).</summary>
+        public float DampingRatioX { get; private set; }
+
+        /// <summary>Total damping ratio used along Z this frame (viscous + residual + amplitude-dependent).</summary>
+        public float DampingRatioZ { get; private set; }
 
         /// <summary>Natural slosh frequency along the tank's X axis this frame (rad/s).</summary>
         public float NaturalFrequencyX { get; private set; }
@@ -223,6 +239,16 @@ namespace EnhancedFishtanks.Liquid
             NaturalFrequencyX = SloshMath.RectangularFrequency(innerSize.x, FillDepth);
             NaturalFrequencyZ = SloshMath.RectangularFrequency(innerSize.z, FillDepth);
 
+            // Physical viscous damping per axis: wall/bottom boundary layer (Keulegan) plus bulk dissipation 2νk²/ω.
+            // Sloshing along X runs along the tank's length (breadth = Z size), and vice versa.
+            float viscosity = KinematicViscosity;
+            ViscousDampingRatioX =
+                SloshMath.RectangularViscousDamping(viscosity, innerSize.x, innerSize.z, FillDepth, NaturalFrequencyX) +
+                SloshMath.BulkViscousDamping(viscosity, Mathf.PI / innerSize.x, NaturalFrequencyX);
+            ViscousDampingRatioZ =
+                SloshMath.RectangularViscousDamping(viscosity, innerSize.z, innerSize.x, FillDepth, NaturalFrequencyZ) +
+                SloshMath.BulkViscousDamping(viscosity, Mathf.PI / innerSize.z, NaturalFrequencyZ);
+
             if (deltaTime > 0f)
             {
                 Advance(deltaTime, rotation, axisX, axisZ);
@@ -284,9 +310,21 @@ namespace EnhancedFishtanks.Liquid
             drivingX -= SloshMath.RotationCouplingAcceleration(_rotationCoupling, FillDepth, localAngularAcceleration.z);
             drivingZ += SloshMath.RotationCouplingAcceleration(_rotationCoupling, FillDepth, localAngularAcceleration.x);
 
-            float dampingRatio = DampingRatio;
-            SloshMath.Step(ref _axisX, NaturalFrequencyX, dampingRatio, drivingX, deltaTime);
-            SloshMath.Step(ref _axisZ, NaturalFrequencyZ, dampingRatio, drivingZ, deltaTime);
+            // Total damping per axis: physical viscous + residual (game feel) + amplitude-dependent (run-up and
+            // breaking grow with wave height). The amplitude is the oscillation's envelope, so damping does not
+            // flicker as the slope swings through zero. It is held constant over this frame's sub-steps.
+            DampingRatioX = TotalDamping(ViscousDampingRatioX, SloshMath.SlopeAmplitude(_axisX, NaturalFrequencyX));
+            DampingRatioZ = TotalDamping(ViscousDampingRatioZ, SloshMath.SlopeAmplitude(_axisZ, NaturalFrequencyZ));
+
+            SloshMath.Step(ref _axisX, NaturalFrequencyX, DampingRatioX, drivingX, deltaTime);
+            SloshMath.Step(ref _axisZ, NaturalFrequencyZ, DampingRatioZ, drivingZ, deltaTime);
+        }
+
+        private float TotalDamping(float viscousDampingRatio, float slopeAmplitude)
+        {
+            float total = viscousDampingRatio + _residualDampingRatio +
+                          SloshMath.AmplitudeDamping(_amplitudeDamping, slopeAmplitude);
+            return Mathf.Clamp(total, 0f, SloshMath.MaximumDampingRatio);
         }
 
         /// <summary>
@@ -325,8 +363,10 @@ namespace EnhancedFishtanks.Liquid
             _fillLevel01 = Mathf.Clamp01(_fillLevel01);
             // See ClampViscosity.
             _kinematicViscosity = ClampViscosity(_kinematicViscosity);
-            // The damping ratio is non-negative; past 2 the √ν scaling would only ever saturate.
-            _referenceDampingRatio = Mathf.Clamp(_referenceDampingRatio, 0f, SloshMath.MaximumDampingRatio);
+            // A damping ratio is non-negative; past 2 more damping makes no visible difference.
+            _residualDampingRatio = Mathf.Clamp(_residualDampingRatio, 0f, SloshMath.MaximumDampingRatio);
+            // 0 is pure linear theory; beyond 50 even a small slosh would be killed in one swing.
+            _amplitudeDamping = Mathf.Clamp(_amplitudeDamping, 0f, 50f);
             // 0 disables the heuristic; beyond 2 rotation would dominate translation unrealistically.
             _rotationCoupling = Mathf.Clamp(_rotationCoupling, 0f, 2f);
             // Below 1° the liquid could barely move; at 89° tan() explodes and the surface could stand vertical.

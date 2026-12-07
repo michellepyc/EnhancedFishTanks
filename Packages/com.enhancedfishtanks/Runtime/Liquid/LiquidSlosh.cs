@@ -19,9 +19,16 @@ namespace EnhancedFishtanks.Liquid
     /// <item>The measured acceleration is projected onto the tank's two horizontal axes, and each axis' surface
     /// slope is advanced with the first-mode slosh model in <see cref="SloshMath"/>: natural frequency from the
     /// tank length and liquid depth, damping from viscosity.</item>
-    /// <item>The surface normal tilts by the (soft-clamped) slopes: n = normalize(up − s_x·x̂_h − s_z·ẑ_h), where
-    /// x̂_h, ẑ_h are the tank's X and Z axes projected onto the horizontal plane.</item>
+    /// <item>The surface normal tilts by the slopes: n = normalize(up − s_x·x̂_h − s_z·ẑ_h), where x̂_h, ẑ_h are
+    /// the tank's X and Z axes projected onto the horizontal plane. The slopes are soft-clamped twice: to a
+    /// maximum tilt angle, and so the surface's highest corner never rises past the top of the container (or
+    /// sinks below its floor), which keeps the sloshing surface whole and volume-neutral.</item>
     /// </list>
+    /// <para>
+    /// The plane is the mean surface. The renderer draws the first sloshing mode's actual shape, which for a
+    /// rectangular tank is a sine across the tank (η ∝ sin(πx/L)) meeting the walls at the plane's heights; it
+    /// deviates from the plane by at most about 0.1·|s|·L in between.
+    /// </para>
     /// <para>
     /// The plane exposed through <see cref="SurfacePlane"/> is the physical mean surface; cosmetic ripples drawn by
     /// the shader are not included. Every tank owns its own state, so shaking one tank never affects another.
@@ -46,17 +53,19 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _kinematicViscosity = SloshMath.WaterKinematicViscosity;
 
-        [Tooltip("Damping ratio used for water; other liquids scale it by √(ν/ν_water). A game-feel value.")]
+        [Tooltip("Damping ratio used for water; other liquids scale it by √(ν/ν_water). A game-feel value: 0.1 lets " +
+                 "water settle within two or three swings.")]
         [SerializeField]
-        private float _referenceDampingRatio = 0.03f;
+        private float _referenceDampingRatio = 0.1f;
 
         [Tooltip("Heuristic strength of slosh driven by the tank's angular acceleration (0 disables it).")]
         [SerializeField]
         private float _rotationCoupling = 0.5f;
 
-        [Tooltip("Largest surface tilt, in degrees; slopes approach it smoothly and never exceed it.")]
+        [Tooltip("Largest surface tilt, in degrees; slopes approach it smoothly and never exceed it. The tilt is " +
+                 "also limited so the surface never leaves the container.")]
         [SerializeField]
-        private float _maxSlopeDegrees = 35f;
+        private float _maxSlopeDegrees = 20f;
 
         private BoxTankVolume _box;
         private TankMotionState _motion;
@@ -223,6 +232,12 @@ namespace EnhancedFishtanks.Liquid
             float maxSlope = Mathf.Tan(_maxSlopeDegrees * Mathf.Deg2Rad);
             float slopeX = SloshMath.SoftClampSlope(_axisX.Slope, maxSlope);
             float slopeZ = SloshMath.SoftClampSlope(_axisZ.Slope, maxSlope);
+
+            // Keep the surface inside the container: the highest corner may rise only as far as the smaller of the
+            // gaps from the fill level to the top and to the floor. Otherwise the top of the tank would cut the
+            // surface off and liquid would seem to vanish on the high side.
+            float headroom = Mathf.Min(center.y + verticalHalfExtent - height, height - (center.y - verticalHalfExtent));
+            SloshMath.ClampSlopesToHeadroom(ref slopeX, ref slopeZ, 0.5f * innerSize.x, 0.5f * innerSize.z, headroom);
 
             // A positive slope rises towards +axis, so the normal leans the other way: n ∝ up − s_x·x̂_h − s_z·ẑ_h.
             Vector3 normal = (Vector3.up - slopeX * axisX - slopeZ * axisZ).normalized;

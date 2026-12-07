@@ -123,6 +123,39 @@ namespace EnhancedFishtanks
         }
 
         /// <summary>
+        /// Scales both slopes down (softly) so the sloshing surface never rises above the container's top or sinks
+        /// below its floor.
+        /// </summary>
+        /// <remarks>
+        /// With slopes s_x, s_z about the fill point, the surface's highest corner sits |s_x|·L_x/2 + |s_z|·L_z/2
+        /// above the mean level (the same holds for the curved first-mode shape, which meets the walls at the
+        /// plane's heights). Keeping that rise below the headroom h_r — the smaller of the gaps to the top and to the
+        /// floor — means the surface is never cut off by the container, so no liquid appears to vanish at the high
+        /// side and the antisymmetric tilt stays volume-neutral. The rise is limited with the same tanh curve as
+        /// <see cref="SoftClampSlope"/>, so the limit is approached smoothly and never exceeded.
+        /// </remarks>
+        /// <param name="slopeX">Slope along X, scaled in place.</param>
+        /// <param name="slopeZ">Slope along Z, scaled in place.</param>
+        /// <param name="halfLengthX">Half the container length along X (m).</param>
+        /// <param name="halfLengthZ">Half the container length along Z (m).</param>
+        /// <param name="headroom">Smaller of the gaps from the mean level to the top and to the floor (m).</param>
+        public static void ClampSlopesToHeadroom(ref float slopeX, ref float slopeZ, float halfLengthX,
+            float halfLengthZ, float headroom)
+        {
+            float rise = Mathf.Abs(slopeX) * Mathf.Max(halfLengthX, 0f) + Mathf.Abs(slopeZ) * Mathf.Max(halfLengthZ, 0f);
+            if (!(rise > 1e-9f))
+            {
+                return;
+            }
+
+            // A full (or empty) container has no room to slosh; 0.1 mm keeps the division well defined.
+            float limit = Mathf.Max(headroom, 1e-4f);
+            float scale = SoftClampSlope(rise, limit) / rise;
+            slopeX *= scale;
+            slopeZ *= scale;
+        }
+
+        /// <summary>
         /// Number of equal sub-steps needed to advance <paramref name="deltaTime"/> with steps no longer than
         /// min(<see cref="MaximumSubstep"/>, 0.1/ω).
         /// </summary>

@@ -75,8 +75,12 @@ namespace EnhancedFishtanks.Tests
                 Vector3 normal = slosh.SurfaceNormal;
                 Assert.IsTrue(MotionMath.IsFinite(normal) && MotionMath.IsFinite(slosh.SurfacePoint), "NaN surface");
                 Assert.IsTrue(float.IsFinite(slosh.SlopeX) && float.IsFinite(slosh.SlopeZ), "NaN slope");
-                // The soft clamp keeps the tilt below the 35° default limit.
-                Assert.That(Vector3.Angle(Vector3.up, normal), Is.LessThan(50f));
+                // The soft clamp keeps the tilt below the 20° default limit.
+                Assert.That(Vector3.Angle(Vector3.up, normal), Is.LessThan(20f));
+                // And the surface never leaves the default 1.0 × 0.6 × 0.5 m tank: at 80 % fill the highest corner
+                // may rise at most 0.12 m (to the top) above the mean level.
+                float rise = Mathf.Abs(slosh.SlopeX) * 0.5f + Mathf.Abs(slosh.SlopeZ) * 0.25f;
+                Assert.That(rise, Is.LessThanOrEqualTo(0.12f + 1e-5f));
             }
         }
 

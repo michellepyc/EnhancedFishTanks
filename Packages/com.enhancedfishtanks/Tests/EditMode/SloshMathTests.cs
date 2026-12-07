@@ -107,6 +107,45 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
+        public void HeadroomClamp_KeepsHighestCornerInsideContainer()
+        {
+            // 1.0 × 0.5 m footprint, 80 % of 0.6 m: 0.12 m to the top.
+            const float halfX = 0.5f;
+            const float halfZ = 0.25f;
+            const float headroom = 0.12f;
+            for (float sx = -3f; sx <= 3f; sx += 0.1f)
+            {
+                for (float sz = -3f; sz <= 3f; sz += 0.1f)
+                {
+                    float x = sx;
+                    float z = sz;
+                    SloshMath.ClampSlopesToHeadroom(ref x, ref z, halfX, halfZ, headroom);
+                    float rise = Mathf.Abs(x) * halfX + Mathf.Abs(z) * halfZ;
+                    Assert.That(rise, Is.LessThanOrEqualTo(headroom + 1e-6f));
+                    // Direction is preserved: only the magnitude shrinks.
+                    Assert.That(x * sx, Is.GreaterThanOrEqualTo(0f));
+                    Assert.That(z * sz, Is.GreaterThanOrEqualTo(0f));
+                }
+            }
+        }
+
+        [Test]
+        public void HeadroomClamp_LeavesSmallSlopesAlmostUnchanged()
+        {
+            float x = 0.01f;
+            float z = -0.005f;
+            SloshMath.ClampSlopesToHeadroom(ref x, ref z, 0.5f, 0.25f, 0.12f);
+            Assert.AreEqual(0.01f, x, 1e-4f);
+            Assert.AreEqual(-0.005f, z, 1e-4f);
+
+            float zeroX = 0f;
+            float zeroZ = 0f;
+            SloshMath.ClampSlopesToHeadroom(ref zeroX, ref zeroZ, 0.5f, 0.25f, 0.12f);
+            Assert.AreEqual(0f, zeroX);
+            Assert.AreEqual(0f, zeroZ);
+        }
+
+        [Test]
         public void Honey_IsOverdamped_NoZeroCrossing()
         {
             // ν ≈ 2e-3 m²/s gives ζ = 0.03·√2000 ≈ 1.34 > 1.

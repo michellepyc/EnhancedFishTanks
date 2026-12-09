@@ -1,4 +1,5 @@
 using System;
+using EnhancedFishtanks.Containers;
 using EnhancedFishtanks.Tank;
 using UnityEngine;
 
@@ -13,9 +14,10 @@ namespace EnhancedFishtanks.Liquid
     /// Every frame (execution order -100, after <see cref="TankMotionState"/> has measured the tank at -200):
     /// </para>
     /// <list type="number">
-    /// <item>The rest surface point P is placed at the fill level between the container's lowest and highest
-    /// points. This is not volume-preserving when the tank is tilted (exact for a box at 50 % by symmetry); see the
-    /// write-up's limitations section.</item>
+    /// <item>The rest surface is a level plane at the height that keeps the liquid's volume constant however the
+    /// container is tilted. The volume is fixed by <see cref="FillLevel01"/> as the fill height of the upright
+    /// container; when the container's orientation, fill or shape changes, the plane's height is solved again from
+    /// that volume (exact box and lathe volume formulas, see <see cref="FillMath"/>).</item>
     /// <item>The surface is a sum of linear sloshing modes along each of the container's two horizontal axes:
     /// η = Σ βₘ·ψₘ(x) + Σ βₙ·ψₙ(z). A box tank uses its odd rectangular modes m = 1, 3, 5, 7; a lathed container
     /// (cup, bottle) uses the first four antisymmetric cylinder modes J₁(ξₙr/R)·cosθ (and ·sinθ), with R its
@@ -109,6 +111,17 @@ namespace EnhancedFishtanks.Liquid
         private readonly float[] _evenViscousDampingX = new float[EvenModeCount];
         private readonly float[] _evenViscousDampingZ = new float[EvenModeCount];
 
+        // Volume-preserving rest level (local u·p ≤ level, u = world up in the container frame), recomputed only when
+        // the container's orientation, fill or shape changes.
+        private readonly float[] _latheRadii = new float[LatheProfile.SampleCount];
+        private bool _hasLevelCache;
+        private Quaternion _cachedLevelRotation;
+        private float _cachedLevelFill;
+        private Vector3 _cachedLevelShape;
+        private double _level;
+        private double _levelMin;
+        private double _levelMax;
+
         /// <inheritdoc />
         public Plane SurfacePlane { get; private set; } = new Plane(Vector3.up, 0f);
 
@@ -195,7 +208,30 @@ namespace EnhancedFishtanks.Liquid
         /// </summary>
         public float PeakSurfaceRise { get; private set; }
 
-        /// <summary>Liquid depth used by the slosh model this frame (m): fill fraction of the vertical extent.</summary>
+        /// <summary>
+        /// Volume of liquid in the container (m³): the inner volume below the fill height of the upright container.
+        /// Kept constant when the container tilts.
+        /// </summary>
+        public float LiquidVolume { get; private set; }
+
+        /// <summary>
+        /// Volume (m³) currently below the rest surface, recomputed from the solved level: equals
+        /// <see cref="LiquidVolume"/> up to the solver's precision (a check for tests and tools; not per-frame).
+        /// </summary>
+        public double VolumeBelowRestSurface()
+        {
+            if (_volume == null)
+            {
+                return 0.0;
+            }
+
+            Vector3 upLocal = Quaternion.Inverse(ContainerTransform.rotation) * Vector3.up;
+            return _lathe != null
+                ? FillMath.LatheVolumeBelow(_latheRadii, _lathe.Height, upLocal, _level)
+                : FillMath.BoxVolumeBelow(_box.HalfExtents, upLocal, _level);
+        }
+
+        /// <summary>Liquid depth used by the slosh model this frame (m): from the lowest point to the rest surface.</summary>
         public float FillDepth { get; private set; }
 
         /// <inheritdoc />
@@ -333,13 +369,16 @@ namespace EnhancedFishtanks.Liquid
         /// <summary>Places the surface and, for a positive time step, advances the slosh.</summary>
         private void UpdateSurface(float deltaTime)
         {
-            Quaternion rotation = ContainerTransform.rotation;
-            ContainerExtent(out Vector3 center, out float verticalHalfExtent);
+            Transform container = ContainerTransform;
+            Quaternion rotation = container.rotation;
+            Vector3 center = ContainerCenter();
 
-            // P = container centre horizontally, at min + fill·(max − min) vertically.
-            float height = VolumeMath.FillHeight(center.y, verticalHalfExtent, _fillLevel01);
+            // Rest surface: the level that keeps the liquid's volume (solved only when the pose or fill changed).
+            // P = container centre horizontally, at that level; world height = container origin + level.
+            UpdateRestLevel(rotation);
+            float height = container.position.y + (float)_level;
             Vector3 point = new Vector3(center.x, height, center.z);
-            FillDepth = _fillLevel01 * 2f * verticalHalfExtent;
+            FillDepth = (float)(_level - _levelMin);
 
             // Tank X and Z projected onto the horizontal plane: the two directions the surface can slosh along.
             HorizontalAxes(rotation, out Vector3 axisX, out Vector3 axisZ);
@@ -399,7 +438,7 @@ namespace EnhancedFishtanks.Liquid
                                              Mathf.Abs(_evenModesZ[i].Amplitude) * EvenWavenumber(lengthZ, i));
             }
 
-            float headroom = Mathf.Min(center.y + verticalHalfExtent - height, height - (center.y - verticalHalfExtent));
+            float headroom = (float)Math.Min(_levelMax - _level, _level - _levelMin);
             float scale = Mathf.Min(
                 SloshMath.SoftLimitScale(riseX + riseZ, Mathf.Max(headroom, 1e-4f)),
                 SloshMath.SoftLimitScale(steepness, Mathf.Tan(_maxSlopeDegrees * Mathf.Deg2Rad)));
@@ -559,26 +598,58 @@ namespace EnhancedFishtanks.Liquid
                 : SloshMath.ModeWavenumber(axisLength, SloshMath.EvenModeNumber(index));
         }
 
+        /// <summary>
+        /// Solves the volume-preserving rest level for the container's current orientation, fill and shape, if any
+        /// of them changed since the last solve (a tilt of more than 0.01° counts as a change).
+        /// </summary>
+        private void UpdateRestLevel(Quaternion rotation)
+        {
+            Vector3 shape = _lathe != null ? new Vector3(_lathe.Height, _lathe.MaxRadius, 0f) : _box.InnerSize;
+            if (_hasLevelCache && _cachedLevelFill == _fillLevel01 && _cachedLevelShape == shape &&
+                Quaternion.Angle(rotation, _cachedLevelRotation) < 0.01f)
+            {
+                return;
+            }
+
+            Vector3 upLocal = Quaternion.Inverse(rotation) * Vector3.up;
+            double volume;
+            if (_lathe != null)
+            {
+                _lathe.CopyRadii(_latheRadii);
+                float height = _lathe.Height;
+                // Liquid volume: everything below the fill height of the upright container.
+                volume = FillMath.LatheVolumeBelow(_latheRadii, height, Vector3.up, _fillLevel01 * height);
+                _level = FillMath.SolveLatheLevel(_latheRadii, height, upLocal, volume);
+                FillMath.LatheLevelRange(_latheRadii, height, upLocal, out _levelMin, out _levelMax);
+            }
+            else
+            {
+                Vector3 half = _box.HalfExtents;
+                volume = 8.0 * half.x * half.y * half.z * _fillLevel01;
+                _level = FillMath.SolveBoxLevel(half, upLocal, volume);
+                FillMath.BoxLevelRange(half, upLocal, out _levelMin, out _levelMax);
+            }
+
+            LiquidVolume = (float)volume;
+            _hasLevelCache = true;
+            _cachedLevelRotation = rotation;
+            _cachedLevelFill = _fillLevel01;
+            _cachedLevelShape = shape;
+        }
+
         /// <summary>The container's transform (box or lathe).</summary>
         private Transform ContainerTransform => _lathe != null ? _lathe.transform : _box.transform;
 
         /// <summary>
-        /// World centre of the container's (bounding) shape and the half of its vertical extent: the box itself,
-        /// or a lathed container's bounding cylinder (centre half-way up its axis).
+        /// World centre of the container's inner shape: the box centre, or half-way up a lathed container's axis.
+        /// The rest surface point sits above it horizontally.
         /// </summary>
-        private void ContainerExtent(out Vector3 center, out float verticalHalfExtent)
+        private Vector3 ContainerCenter()
         {
             Transform container = ContainerTransform;
-            if (_lathe != null)
-            {
-                float height = _lathe.Height;
-                center = container.position + container.rotation * new Vector3(0f, 0.5f * height, 0f);
-                verticalHalfExtent = LatheMath.VerticalHalfExtent(container.rotation, height, _lathe.MaxRadius);
-                return;
-            }
-
-            center = container.position;
-            verticalHalfExtent = VolumeMath.BoxVerticalHalfExtent(container.rotation, _box.HalfExtents);
+            return _lathe != null
+                ? container.position + container.rotation * new Vector3(0f, 0.5f * _lathe.Height, 0f)
+                : container.position;
         }
 
         /// <summary>Length of the container along its X (or Z) axis: the box size, or a lathe's largest diameter.</summary>
@@ -771,10 +842,11 @@ namespace EnhancedFishtanks.Liquid
                 }
             }
 
-            ContainerExtent(out Vector3 center, out float verticalHalfExtent);
+            Vector3 center = ContainerCenter();
+            UpdateRestLevel(ContainerTransform.rotation);
             Vector3 point = Application.isPlaying
                 ? SurfacePoint
-                : new Vector3(center.x, VolumeMath.FillHeight(center.y, verticalHalfExtent, _fillLevel01), center.z);
+                : new Vector3(center.x, ContainerTransform.position.y + (float)_level, center.z);
             Vector3 normal = Application.isPlaying ? SurfaceNormal : Vector3.up;
 
             // Cyan: the mean surface plane as a square sized to the container's footprint.

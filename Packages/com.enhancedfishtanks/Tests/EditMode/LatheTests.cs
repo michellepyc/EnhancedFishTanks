@@ -106,12 +106,18 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
-        public void VerticalHalfExtent_UprightAndOnItsSide()
+        public void LevelRange_UprightAndOnItsSide()
         {
-            Assert.AreEqual(0.5f * CupHeight, LatheMath.VerticalHalfExtent(Quaternion.identity, CupHeight, CupRadius),
-                Tolerance);
-            Assert.AreEqual(CupRadius, LatheMath.VerticalHalfExtent(Quaternion.Euler(0f, 0f, 90f), CupHeight, CupRadius),
-                1e-4f);
+            float[] cup = CupRadii();
+            FillMath.LatheLevelRange(cup, CupHeight, Vector3.up, out double low, out double high);
+            Assert.AreEqual(0.0, low, 1e-6);
+            Assert.AreEqual(CupHeight, high, 1e-6);
+
+            // On its side (world up = local −X): the level runs from −R to +R across the cup.
+            Vector3 upLocal = Quaternion.Inverse(Quaternion.Euler(0f, 0f, 90f)) * Vector3.up;
+            FillMath.LatheLevelRange(cup, CupHeight, upLocal, out low, out high);
+            Assert.AreEqual(-CupRadius, low, 1e-5);
+            Assert.AreEqual(CupRadius, high, 1e-5);
         }
 
         [Test]

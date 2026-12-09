@@ -1,0 +1,305 @@
+using UnityEngine;
+
+namespace EnhancedFishtanks
+{
+    /// <summary>
+    /// Volume-preserving fill: where the liquid's level surface must sit in a tilted container so that it encloses
+    /// the same volume as when the container is upright.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Everything happens in the container's local frame, where world "up" becomes a unit vector u. Points below the
+    /// level surface satisfy u·p ≤ L; the volume of the container on that side is V(L), which increases
+    /// monotonically from 0 to the full volume as L goes from the container's lowest to its highest point. The
+    /// surface for a given liquid volume is found by bisection on L.
+    /// </para>
+    /// <para>
+    /// Box: V(L) is computed exactly with the corner formula for a box cut by a plane (a third-order finite
+    /// difference of max(0, t)³/6), dropping to the 2-D or 1-D version when u has zero components. Lathe: the
+    /// container is cut into slices along its axis; each slice is a disc whose area below the line u·p ≤ L is a
+    /// circular segment, integrated exactly across the slice with the segment area's antiderivative, so the result
+    /// has no stair-steps as the container passes through upright.
+    /// </para>
+    /// <para>All functions are pure and use double precision internally (the corner formula cancels large terms).</para>
+    /// </remarks>
+    public static class FillMath
+    {
+        /// <summary>Slices along a lathed container's axis.</summary>
+        public const int LatheSlices = 64;
+
+        /// <summary>Bisection steps: halves the bracket 40 times (to ~10⁻¹² of the container size).</summary>
+        public const int Iterations = 40;
+
+        // Components of u below this are treated as zero (the plane is parallel to that box axis).
+        private const double ZeroComponent = 1e-6;
+
+        /// <summary>
+        /// Volume (m³) of the box [−h, h] (centred at the origin) on the side u·p ≤ <paramref name="level"/>.
+        /// </summary>
+        public static double BoxVolumeBelow(Vector3 halfExtents, Vector3 upLocal, double level)
+        {
+            // Reflecting an axis maps the box onto itself, so only |uᵢ| matters.
+            double ux = System.Math.Abs((double)upLocal.x);
+            double uy = System.Math.Abs((double)upLocal.y);
+            double uz = System.Math.Abs((double)upLocal.z);
+            double hx = halfExtents.x;
+            double hy = halfExtents.y;
+            double hz = halfExtents.z;
+
+            // Collect the axes the plane actually varies along; the others contribute their full length.
+            double scale = 1.0;
+            int count = 0;
+            double u0 = 0, u1 = 0, u2 = 0, h0 = 0, h1 = 0, h2 = 0;
+            Collect(ux, hx, ref count, ref scale, ref u0, ref u1, ref u2, ref h0, ref h1, ref h2);
+            Collect(uy, hy, ref count, ref scale, ref u0, ref u1, ref u2, ref h0, ref h1, ref h2);
+            Collect(uz, hz, ref count, ref scale, ref u0, ref u1, ref u2, ref h0, ref h1, ref h2);
+
+            switch (count)
+            {
+                case 0:
+                    return level >= 0.0 ? scale : 0.0;
+                case 1:
+                    // Interval [−h, h] below u·x ≤ L.
+                    return scale * Clamp(level / u0 + h0, 0.0, 2.0 * h0);
+                case 2:
+                {
+                    // Rectangle: A = Σ ±max(0, L − u·v)² / (2u₀u₁) over its corners (+ for 0 or 2 upper bounds).
+                    double sum = 0.0;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        double s0 = (i & 1) == 0 ? -1.0 : 1.0;
+                        double s1 = (i & 2) == 0 ? -1.0 : 1.0;
+                        double t = level - (u0 * s0 * h0 + u1 * s1 * h1);
+                        double sign = ((i & 1) ^ ((i >> 1) & 1)) == 0 ? 1.0 : -1.0;
+                        sum += sign * Ramp(t) * Ramp(t);
+                    }
+
+                    return scale * Clamp(sum / (2.0 * u0 * u1), 0.0, 4.0 * h0 * h1);
+                }
+
+                default:
+                {
+                    // Box: V = Σ (−1)^(upper bounds) max(0, L − u·v)³ / (6u₀u₁u₂) over its eight corners.
+                    double sum = 0.0;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        double s0 = (i & 1) == 0 ? -1.0 : 1.0;
+                        double s1 = (i & 2) == 0 ? -1.0 : 1.0;
+                        double s2 = (i & 4) == 0 ? -1.0 : 1.0;
+                        double t = level - (u0 * s0 * h0 + u1 * s1 * h1 + u2 * s2 * h2);
+                        int uppers = (i & 1) + ((i >> 1) & 1) + ((i >> 2) & 1);
+                        double r = Ramp(t);
+                        sum += (uppers % 2 == 0 ? 1.0 : -1.0) * r * r * r;
+                    }
+
+                    return Clamp(sum / (6.0 * u0 * u1 * u2), 0.0, 8.0 * h0 * h1 * h2);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Lowest and highest values of u·p over the box: ∓(|uₓ|hₓ + |u_y|h_y + |u_z|h_z).
+        /// </summary>
+        public static void BoxLevelRange(Vector3 halfExtents, Vector3 upLocal, out double min, out double max)
+        {
+            max = System.Math.Abs((double)upLocal.x) * halfExtents.x + System.Math.Abs((double)upLocal.y) * halfExtents.y +
+                  System.Math.Abs((double)upLocal.z) * halfExtents.z;
+            min = -max;
+        }
+
+        /// <summary>
+        /// Volume (m³) of the lathed container (radii bottom → top, height H, floor at y = 0) on the side
+        /// u·p ≤ <paramref name="level"/>.
+        /// </summary>
+        public static double LatheVolumeBelow(float[] radii, float height, Vector3 upLocal, double level)
+        {
+            double uy = upLocal.y;
+            // In-plane strength of the cut across each disc: the horizontal part of u.
+            double across = System.Math.Sqrt((double)upLocal.x * upLocal.x + (double)upLocal.z * upLocal.z);
+            double slice = (double)height / LatheSlices;
+            double volume = 0.0;
+
+            for (int k = 0; k < LatheSlices; k++)
+            {
+                double y0 = k * slice;
+                double y1 = y0 + slice;
+                double radius = LatheMath.RadiusAt(radii, height, (float)(y0 + 0.5 * slice));
+
+                if (across < 1e-9)
+                {
+                    // Container upright (or upside down): each disc is entirely below or above; integrate the part of
+                    // the slice with uy·y ≤ L exactly.
+                    double below = BelowLength(y0, y1, uy, level);
+                    volume += below * System.Math.PI * radius * radius;
+                    continue;
+                }
+
+                // In the disc, the cut is the line s ≤ (L − uy·y)/across, with s along the horizontal part of u.
+                double s0 = (level - uy * y0) / across;
+                double s1 = (level - uy * y1) / across;
+                double ds = s1 - s0;
+                if (System.Math.Abs(ds) < 1e-9 * radius)
+                {
+                    // The cut barely changes across the slice (container on its side): midpoint value is exact enough.
+                    volume += SegmentArea(radius, 0.5 * (s0 + s1)) * slice;
+                }
+                else
+                {
+                    // ∫A(s(y)) dy = (G(s1) − G(s0)) / (ds/dy), G the antiderivative of the segment area.
+                    volume += (SegmentIntegral(radius, s1) - SegmentIntegral(radius, s0)) / ds * slice;
+                }
+            }
+
+            return System.Math.Max(volume, 0.0);
+        }
+
+        /// <summary>
+        /// Lowest and highest values of u·p over the lathed container: per profile sample y, the disc spans
+        /// uy·y ∓ |u_horizontal|·R(y); the profile is piecewise linear, so the extremes lie on the samples.
+        /// </summary>
+        public static void LatheLevelRange(float[] radii, float height, Vector3 upLocal, out double min, out double max)
+        {
+            double uy = upLocal.y;
+            double across = System.Math.Sqrt((double)upLocal.x * upLocal.x + (double)upLocal.z * upLocal.z);
+            min = double.MaxValue;
+            max = double.MinValue;
+            int last = radii.Length - 1;
+            for (int i = 0; i <= last; i++)
+            {
+                double y = (double)height * i / last;
+                double centre = uy * y;
+                double spread = across * radii[i];
+                min = System.Math.Min(min, centre - spread);
+                max = System.Math.Max(max, centre + spread);
+            }
+        }
+
+        /// <summary>
+        /// The level L at which the box holds <paramref name="targetVolume"/> below its surface (bisection).
+        /// </summary>
+        public static double SolveBoxLevel(Vector3 halfExtents, Vector3 upLocal, double targetVolume)
+        {
+            BoxLevelRange(halfExtents, upLocal, out double low, out double high);
+            for (int i = 0; i < Iterations; i++)
+            {
+                double middle = 0.5 * (low + high);
+                if (BoxVolumeBelow(halfExtents, upLocal, middle) < targetVolume)
+                {
+                    low = middle;
+                }
+                else
+                {
+                    high = middle;
+                }
+            }
+
+            return 0.5 * (low + high);
+        }
+
+        /// <summary>
+        /// The level L at which the lathed container holds <paramref name="targetVolume"/> below its surface
+        /// (bisection).
+        /// </summary>
+        public static double SolveLatheLevel(float[] radii, float height, Vector3 upLocal, double targetVolume)
+        {
+            LatheLevelRange(radii, height, upLocal, out double low, out double high);
+            for (int i = 0; i < Iterations; i++)
+            {
+                double middle = 0.5 * (low + high);
+                if (LatheVolumeBelow(radii, height, upLocal, middle) < targetVolume)
+                {
+                    low = middle;
+                }
+                else
+                {
+                    high = middle;
+                }
+            }
+
+            return 0.5 * (low + high);
+        }
+
+        /// <summary>
+        /// Area of a disc of radius R on the side x′ ≤ s of a line at signed distance s from its centre:
+        /// A(s) = R²·acos(−s/R) + s·√(R² − s²) (0 below −R, πR² above R).
+        /// </summary>
+        public static double SegmentArea(double radius, double s)
+        {
+            if (s <= -radius)
+            {
+                return 0.0;
+            }
+
+            if (s >= radius)
+            {
+                return System.Math.PI * radius * radius;
+            }
+
+            return radius * radius * System.Math.Acos(-s / radius) + s * System.Math.Sqrt(radius * radius - s * s);
+        }
+
+        /// <summary>
+        /// Antiderivative of <see cref="SegmentArea"/> in s, zero at s = −R:
+        /// G(s) = R²·s·acos(−s/R) + R²·√(R² − s²) − (R² − s²)^(3/2)/3, continued linearly (slope πR²) beyond R.
+        /// </summary>
+        public static double SegmentIntegral(double radius, double s)
+        {
+            if (s <= -radius)
+            {
+                return 0.0;
+            }
+
+            double r2 = radius * radius;
+            if (s >= radius)
+            {
+                return System.Math.PI * r2 * radius + System.Math.PI * r2 * (s - radius);
+            }
+
+            double rest = r2 - s * s;
+            return r2 * s * System.Math.Acos(-s / radius) + r2 * System.Math.Sqrt(rest) - rest * System.Math.Sqrt(rest) / 3.0;
+        }
+
+        /// <summary>Length of [y0, y1] where uy·y ≤ L.</summary>
+        private static double BelowLength(double y0, double y1, double uy, double level)
+        {
+            if (System.Math.Abs(uy) < 1e-12)
+            {
+                return level >= 0.0 ? y1 - y0 : 0.0;
+            }
+
+            double crossing = level / uy;
+            return uy > 0.0
+                ? Clamp(crossing, y0, y1) - y0
+                : y1 - Clamp(crossing, y0, y1);
+        }
+
+        private static void Collect(double u, double h, ref int count, ref double scale, ref double u0, ref double u1,
+            ref double u2, ref double h0, ref double h1, ref double h2)
+        {
+            if (u < ZeroComponent)
+            {
+                scale *= 2.0 * h;
+                return;
+            }
+
+            switch (count)
+            {
+                case 0: u0 = u; h0 = h; break;
+                case 1: u1 = u; h1 = h; break;
+                default: u2 = u; h2 = h; break;
+            }
+
+            count++;
+        }
+
+        private static double Ramp(double t)
+        {
+            return t > 0.0 ? t : 0.0;
+        }
+
+        private static double Clamp(double value, double min, double max)
+        {
+            return value < min ? min : (value > max ? max : value);
+        }
+    }
+}

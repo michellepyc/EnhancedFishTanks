@@ -270,6 +270,30 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
+        public IEnumerator TiltingTheTank_KeepsTheLiquidVolume()
+        {
+            (LiquidSlosh slosh, ScriptedTankMotion motion) =
+                CreateTank(Vector3.zero, SloshMath.WaterKinematicViscosity);
+            motion.enabled = false;
+            yield return null;
+
+            // Upright, 80 % of 1.0 × 0.6 × 0.5 m = 0.24 m³, surface at 0.18 m.
+            float volume = slosh.LiquidVolume;
+            Assert.AreEqual(0.24f, volume, 1e-5f);
+            Assert.AreEqual(0.18f, slosh.SurfacePoint.y, 1e-4f);
+
+            foreach (float roll in new[] { 15f, 30f, 60f })
+            {
+                slosh.transform.rotation = Quaternion.Euler(0f, 0f, roll);
+                slosh.GetComponent<TankMotionState>().ResetMotion();
+                yield return null;
+
+                Assert.AreEqual(volume, slosh.LiquidVolume, 1e-6f, $"stored volume changed at {roll}°");
+                Assert.AreEqual(volume, slosh.VolumeBelowRestSurface(), 1e-6 * volume, $"volume not kept at {roll}°");
+            }
+        }
+
+        [UnityTest]
         public IEnumerator MotionReset_ResetsSlosh()
         {
             (LiquidSlosh slosh, ScriptedTankMotion motion) =

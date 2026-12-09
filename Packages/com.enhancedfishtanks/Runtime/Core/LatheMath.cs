@@ -167,15 +167,5 @@ namespace EnhancedFishtanks
 
             return new Vector3(0f, y, 0f);
         }
-
-        /// <summary>
-        /// Half of the vertical (world up) extent of the container's bounding cylinder (radius R, height H) with the
-        /// given orientation, measured from its centre: |a·up|·H/2 + R·√(1 − (a·up)²), where a is the cylinder axis.
-        /// </summary>
-        public static float VerticalHalfExtent(Quaternion rotation, float height, float maxRadius)
-        {
-            float axisUp = (rotation * Vector3.up).y;
-            return Mathf.Abs(axisUp) * 0.5f * height + maxRadius * Mathf.Sqrt(Mathf.Max(0f, 1f - axisUp * axisUp));
-        }
     }
 }

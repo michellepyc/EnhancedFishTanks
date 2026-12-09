@@ -54,6 +54,15 @@ namespace EnhancedFishtanks
         /// <summary>Landing speed (m/s) whose splash adds a full foam burst.</summary>
         public const float FullFoamLandingSpeed = 1.5f;
 
+        /// <summary>
+        /// Speed (m/s) at which the surface must run up a wall before it throws spray. Real wall run-up sheds droplets
+        /// once the rising sheet is fast enough to detach; about a third of a metre per second is used here.
+        /// </summary>
+        public const float SprayRiseSpeed = 0.35f;
+
+        /// <summary>Kinematic viscosity (m²/s) at which the spray is halved: viscous liquids hold together.</summary>
+        public const float SprayHalfViscosity = 2e-5f;
+
         /// <summary>Highest bubble rise speed (m/s): about the measured terminal speed of millimetre air bubbles in water.</summary>
         public const float MaxBubbleRiseSpeed = 0.25f;
 
@@ -124,6 +133,26 @@ namespace EnhancedFishtanks
         {
             float whipped = Mathf.Max(agitationLevel - FoamAgitationThreshold, 0f) / (1f - FoamAgitationThreshold);
             return Mathf.Max(fizzRate, 0f) + Mathf.Max(shakeRate, 0f) * whipped;
+        }
+
+        /// <summary>
+        /// How readily a liquid breaks into droplets (0–1): 1 / (1 + ν/ν½). Water ≈ 0.95, oil ≈ 0.2, honey ≈ 0.01 —
+        /// the more viscous a liquid, the more it stays in one piece (a crude stand-in for the Ohnesorge number).
+        /// </summary>
+        public static float SplashViscosityFactor(float kinematicViscosity)
+        {
+            return 1f / (1f + Mathf.Max(kinematicViscosity, 0f) / SprayHalfViscosity);
+        }
+
+        /// <summary>
+        /// Droplets per second thrown from one wall point whose surface rises at <paramref name="riseSpeed"/> (m/s):
+        /// nothing below <see cref="SprayRiseSpeed"/>, then <paramref name="dropletsPerMetre"/> per m/s of excess,
+        /// scaled by <see cref="SplashViscosityFactor"/>.
+        /// </summary>
+        public static float SprayRate(float riseSpeed, float dropletsPerMetre, float kinematicViscosity)
+        {
+            float excess = Mathf.Max(riseSpeed - SprayRiseSpeed, 0f);
+            return excess * Mathf.Max(dropletsPerMetre, 0f) * SplashViscosityFactor(kinematicViscosity);
         }
 
         /// <summary>Wavelength (m) of ripple <paramref name="index"/>: 2.6, 1.7 and 1.1 cm.</summary>

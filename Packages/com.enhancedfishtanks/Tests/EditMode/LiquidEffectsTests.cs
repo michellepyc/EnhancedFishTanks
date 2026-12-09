@@ -104,6 +104,20 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
+        public void Spray_StartsAboveTheRunUpSpeed_AndViscousLiquidsHoldTogether()
+        {
+            Assert.That(LiquidEffectsMath.SplashViscosityFactor(1e-6f), Is.GreaterThan(0.9f));
+            Assert.That(LiquidEffectsMath.SplashViscosityFactor(9e-5f), Is.LessThan(0.25f).And.GreaterThan(0.1f));
+            Assert.That(LiquidEffectsMath.SplashViscosityFactor(2e-3f), Is.LessThan(0.02f));
+
+            Assert.AreEqual(0f, LiquidEffectsMath.SprayRate(LiquidEffectsMath.SprayRiseSpeed, 400f, 1e-6f));
+            float water = LiquidEffectsMath.SprayRate(LiquidEffectsMath.SprayRiseSpeed + 0.5f, 400f, 1e-6f);
+            Assert.AreEqual(0.5f * 400f * LiquidEffectsMath.SplashViscosityFactor(1e-6f), water, 1e-3f);
+            Assert.That(LiquidEffectsMath.SprayRate(LiquidEffectsMath.SprayRiseSpeed + 0.5f, 400f, 2e-3f),
+                Is.LessThan(0.02f * water));
+        }
+
+        [Test]
         public void BubbleRate_IsTheFizzAtRest_AndAddsShakeBubblesAboveTheThreshold()
         {
             Assert.AreEqual(25f, LiquidEffectsMath.BubbleRate(25f, 80f, 0f), 1e-5f);

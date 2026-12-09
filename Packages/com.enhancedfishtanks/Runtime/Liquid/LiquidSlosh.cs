@@ -250,6 +250,12 @@ namespace EnhancedFishtanks.Liquid
         public float PeakSurfaceRise { get; private set; }
 
         /// <summary>
+        /// Room the surface has this frame (m): the smaller of the gap up to the container's highest point and down to
+        /// the liquid's underside, measured from the rest level.
+        /// </summary>
+        public float Headroom { get; private set; }
+
+        /// <summary>
         /// Volume of liquid in the container (m³): the inner volume below the fill height of the upright container.
         /// Kept constant when the container tilts.
         /// </summary>
@@ -317,6 +323,12 @@ namespace EnhancedFishtanks.Liquid
         /// container). Cosmetic effects (foam, bubbles) use it for a splash burst.
         /// </summary>
         public event Action<LiquidSlosh, float> Landed;
+
+        /// <summary>
+        /// Raised after <see cref="ResetSlosh"/> (also on the tank's motion reset): the surface jumped to rest, so
+        /// effects that track it over time should start afresh.
+        /// </summary>
+        public event Action<LiquidSlosh> SloshReset;
 
         /// <inheritdoc />
         public float SignedDepth(Vector3 worldPosition)
@@ -399,6 +411,8 @@ namespace EnhancedFishtanks.Liquid
             {
                 UpdateSurface(0f);
             }
+
+            SloshReset?.Invoke(this);
         }
 
         private void Awake()
@@ -535,6 +549,7 @@ namespace EnhancedFishtanks.Liquid
             }
 
             float headroom = (float)Math.Min(_levelMax - _surfaceLevel, _surfaceLevel - _bottomLevel);
+            Headroom = headroom;
             float scale = Mathf.Min(
                 SloshMath.SoftLimitScale(riseX + riseZ, Mathf.Max(headroom, 1e-4f)),
                 SloshMath.SoftLimitScale(steepness, Mathf.Tan(_maxSlopeDegrees * Mathf.Deg2Rad)));

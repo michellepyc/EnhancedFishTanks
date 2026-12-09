@@ -93,6 +93,25 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
+        public void BubbleRiseSpeed_FollowsStokes_IsCappedInWater_AndHangsInHoney()
+        {
+            // Stokes: v = g·r²/(9ν). A 0.1 mm bubble in water: 9.81 · 1e-8 / 9e-6 ≈ 0.0109 m/s (below the cap).
+            Assert.AreEqual(SloshMath.Gravity * 1e-8f / 9e-6f, LiquidEffectsMath.BubbleRiseSpeed(1e-4f, 1e-6f), 1e-6f);
+            // A 0.6 mm bubble in water would exceed the Stokes regime: capped.
+            Assert.AreEqual(LiquidEffectsMath.MaxBubbleRiseSpeed, LiquidEffectsMath.BubbleRiseSpeed(6e-4f, 1e-6f));
+            // The same bubble in honey barely moves (well under a millimetre per second).
+            Assert.That(LiquidEffectsMath.BubbleRiseSpeed(6e-4f, 2e-3f), Is.LessThan(0.001f).And.GreaterThan(0f));
+        }
+
+        [Test]
+        public void BubbleRate_IsTheFizzAtRest_AndAddsShakeBubblesAboveTheThreshold()
+        {
+            Assert.AreEqual(25f, LiquidEffectsMath.BubbleRate(25f, 80f, 0f), 1e-5f);
+            Assert.AreEqual(0f, LiquidEffectsMath.BubbleRate(0f, 80f, LiquidEffectsMath.FoamAgitationThreshold), 1e-5f);
+            Assert.AreEqual(105f, LiquidEffectsMath.BubbleRate(25f, 80f, 1f), 1e-4f);
+        }
+
+        [Test]
         public void FoamBandWidth_IsTheMeniscusAtRest_GrowsWithFoam_AndFitsSmallCups()
         {
             Assert.AreEqual(LiquidEffectsMath.MeniscusWidth, LiquidEffectsMath.FoamBandWidth(0f, 0.5f), 1e-7f);

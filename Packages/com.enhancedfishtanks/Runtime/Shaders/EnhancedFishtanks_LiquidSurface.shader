@@ -130,7 +130,12 @@ Shader "EnhancedFishtanks/LiquidSurface"
                               highlight * mainLight.color;
                 half alpha = saturate(max(bodyAlpha, surfaceMix) + highlight);
 
-                // 6. Foam floating on the surface: a band at the walls and, when heavy, patches (a soda's head).
+                // 6. The surroundings mirrored in the surface (the reflection probe), weighted by water's fresnel.
+                half reflectance = SurfaceReflectance(normalWS, viewWS);
+                color = lerp(color, SurfaceEnvironmentReflection(normalWS, viewWS, hitWS), reflectance);
+                alpha = max(alpha, reflectance);
+
+                // 7. Foam floating on the surface: a band at the walls and, when heavy, patches (a soda's head).
                 half foam = FoamCoverage(ToContainerPoint(hitWS)) * _FoamColor.a;
                 color = lerp(color, LitFoamColor(normalWS), foam);
                 alpha = max(alpha, foam);

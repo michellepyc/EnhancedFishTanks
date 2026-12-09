@@ -125,6 +125,83 @@ Shader "EnhancedFishtanks/LiquidBody"
             }
             ENDHLSL
         }
+
+        // Shadow of the liquid: only its shadow-map pass. There is deliberately no DepthOnly/DepthNormals pass: the
+        // liquid must stay out of the camera depth texture, which the forward passes read for the scene behind it
+        // (and SSAO reads for opaque contact shadows).
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            Cull Off
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex LiquidShadowVertex
+            #pragma fragment LiquidShadowFragment
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+
+            #include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidCommon.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Random.hlsl"
+
+            // Set by URP for the light whose shadow map is being drawn.
+            float3 _LightDirection;
+            float3 _LightPosition;
+
+            struct LiquidShadowVaryings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+            };
+
+            LiquidShadowVaryings LiquidShadowVertex(LiquidAttributes input)
+            {
+                LiquidShadowVaryings output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+            #if defined(_CASTING_PUNCTUAL_LIGHT_SHADOW)
+                float3 lightDirectionWS = normalize(_LightPosition - positionWS);
+            #else
+                float3 lightDirectionWS = _LightDirection;
+            #endif
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, lightDirectionWS));
+            #if UNITY_REVERSED_Z
+                positionCS.z = min(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+            #else
+                positionCS.z = max(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+            #endif
+                output.positionCS = positionCS;
+                output.positionWS = positionWS;
+                return output;
+            }
+
+            half4 LiquidShadowFragment(LiquidShadowVaryings input) : SV_Target
+            {
+                if (!LiquidIsConfigured())
+                {
+                    discard;
+                }
+
+                // Only the part of the container holding liquid casts a shadow (not the air above it or the gap
+                // under floating liquid).
+                clip(-HeightAboveSurface(input.positionWS));
+                if (LiquidIsFloating())
+                {
+                    clip(HeightAboveBottom(input.positionWS));
+                }
+
+                // Screen-door transparency: a texel casts shadow with probability equal to the liquid's opacity;
+                // soft-shadow filtering blends the pattern into a lighter shadow for clear liquids.
+                clip(LiquidShadowDensity() - InterleavedGradientNoise(input.positionCS.xy, 0));
+                return 0;
+            }
+            ENDHLSL
+        }
     }
 
     FallBack Off

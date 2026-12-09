@@ -486,6 +486,30 @@ half WallFoam(float3 positionWS)
     return (half)(band * (depth >= 0.0 ? 1.0 : 0.0) * saturate(0.45 + 0.55 * saturate(2.0 * _FoamParams.x + 0.2)));
 }
 
+// Schlick's fresnel reflectance of water (F0 ≈ 0.02): about 2 % looking straight down, approaching a mirror at
+// grazing angles.
+half SurfaceReflectance(float3 normalWS, float3 viewWS)
+{
+    float grazing = 1.0 - saturate(dot(normalWS, viewWS));
+    return (half)(0.02 + 0.98 * grazing * grazing * grazing * grazing * grazing);
+}
+
+// What the free surface mirrors: the reflection probe around the container (or the sky), sampled along the
+// reflected view ray. Water is almost perfectly smooth, so a low roughness.
+half3 SurfaceEnvironmentReflection(float3 normalWS, float3 viewWS, float3 positionWS)
+{
+    return GlossyEnvironmentReflection(reflect(-viewWS, normalWS), positionWS, (half)0.05, (half)1.0);
+}
+
+// How strongly the liquid shadows light that crosses it (0-1): its opacity across the container's mean horizontal
+// width W, 1 − mean(exp(−σ·tint·W)), times the maximum opacity. Water casts a faint shadow, cola a dark one.
+half LiquidShadowDensity()
+{
+    float width = _BoxHalfExtents.x + _BoxHalfExtents.z;
+    float3 transmitted = exp(-_Absorption * _AbsorptionTint.rgb * width);
+    return (half)((1.0 - (transmitted.r + transmitted.g + transmitted.b) / 3.0) * _WaterColor.a);
+}
+
 // Foam colour lit by the main light (foam is a rough, bright diffuser).
 half3 LitFoamColor(float3 normalWS)
 {

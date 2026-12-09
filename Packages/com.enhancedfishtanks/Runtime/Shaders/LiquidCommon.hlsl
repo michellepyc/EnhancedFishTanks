@@ -30,6 +30,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _ModesZ;             // amplitudes (m) of the sloshing modes n = 1, 3, 5, 7 along the container's Z axis
     float4 _EvenModes;          // symmetric modes (m): box (X m=2, X m=4, Z m=2, Z m=4); lathe (axisymmetric 1, 2, -, -)
     float4 _LiquidBottom;       // xyz: a point on the level underside of liquid floating off the floor; w: 1 while it floats
+    float4 _Ripple;             // xyz: amplitudes (m) of the three cosmetic ripples; w: ripple clock (s)
     half4 _WaterColor;          // rgb: body colour; a: maximum opacity
     half4 _SurfaceColor;        // rgb: surface tint; a: strength of the surface tint
     float _Absorption;          // σ, absorption coefficient (1/m)
@@ -211,10 +212,40 @@ float4 ModePhases(float coordinate, float halfLength)
     return LiquidModeNumbers * PI * (q + halfLength) / (2.0 * halfLength);
 }
 
+// Cosmetic ripples (mirrors LiquidEffectsMath): three short capillary-gravity waves, wavelengths 2.6, 1.7, 1.1 cm,
+// travelling in fixed directions in the container's XZ plane so they move with the container. Frequencies from
+// ω² = g·k + (γ/ρ)·k³ for water. Amplitudes (kept at a·k ≤ 0.04 each) come from LiquidRenderer in _Ripple.xyz.
+static const float3 LiquidRippleWavenumbers = float3(241.66, 369.60, 571.20);
+static const float3 LiquidRippleFrequencies = float3(58.32, 85.51, 138.59);
+static const float2 LiquidRippleDirection0 = float2(0.8000, 0.6000);
+static const float2 LiquidRippleDirection1 = float2(-0.6428, 0.7660);
+static const float2 LiquidRippleDirection2 = float2(-0.2588, -0.9659);
+
+// Phases k·(d·x) − ω·t of the three ripples at a container-space point.
+float3 RipplePhases(float3 pointCS)
+{
+    float3 along = float3(dot(pointCS.xz, LiquidRippleDirection0), dot(pointCS.xz, LiquidRippleDirection1),
+                          dot(pointCS.xz, LiquidRippleDirection2));
+    return LiquidRippleWavenumbers * along - LiquidRippleFrequencies * _Ripple.w;
+}
+
+// Ripple height (m) at a container-space point: Σ aᵢ·sin(phaseᵢ).
+float RippleOffset(float3 pointCS)
+{
+    return dot(_Ripple.xyz, sin(RipplePhases(pointCS)));
+}
+
+// Gradient of RippleOffset in the container's XZ plane: Σ aᵢ·kᵢ·cos(phaseᵢ)·dᵢ.
+float2 RippleGradient(float3 pointCS)
+{
+    float3 slope = _Ripple.xyz * LiquidRippleWavenumbers * cos(RipplePhases(pointCS));
+    return slope.x * LiquidRippleDirection0 + slope.y * LiquidRippleDirection1 + slope.z * LiquidRippleDirection2;
+}
+
 // Height of the sloshing surface above the rest plane at this point (m): a sum of linear tank modes,
 //   η = Σ βₘ·cos(mπ(x + L/2)/L) + Σ βₙ·cos(nπ(z + W/2)/W)
 // (Faltinsen & Timokha 2009). Each mode integrates to zero over the tank, so the surface holds the same volume.
-// Mirrors LiquidSlosh.SurfaceHeightOffset.
+// Mirrors LiquidSlosh.SurfaceHeightOffset, plus the cosmetic ripples (which the C# side leaves out).
 float SurfaceOffset(float3 positionWS)
 {
     float3 pointCS = ToContainerPoint(positionWS);
@@ -234,7 +265,7 @@ float SurfaceOffset(float3 positionWS)
                  dot(_EvenModes.xy, cos(evenPhaseX)) + dot(_EvenModes.zw, cos(evenPhaseZ));
     }
 
-    return offset;
+    return offset + RippleOffset(pointCS);
 }
 
 // Signed height of a point above the liquid's free surface (m): positive in the air, negative in the liquid.
@@ -332,6 +363,8 @@ float3 SurfaceNormalAt(float3 positionWS)
         gradient.y = -dot(_ModesZ, LiquidModeNumbers * PI / (2.0 * halfLength.y) * sin(ModePhases(pointCS.z, halfLength.y)))
                      - dot(_EvenModes.zw, evenKZ * sin(evenKZ * (q.y + halfLength.y)));
     }
+
+    gradient += RippleGradient(pointCS);
 
     float3 axisXWS = _WorldToContainer[0].xyz;
     float3 axisZWS = _WorldToContainer[2].xyz;

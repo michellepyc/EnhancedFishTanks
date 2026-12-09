@@ -16,6 +16,7 @@ Shader "EnhancedFishtanks/LiquidBody"
         [HideInInspector] _ModesZ ("Slosh Modes Z", Vector) = (0, 0, 0, 0)
         [HideInInspector] _EvenModes ("Slosh Even Modes", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LiquidBottom ("Liquid Bottom", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _Ripple ("Ripples", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile0 ("Lathe Profile 0", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile1 ("Lathe Profile 1", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile2 ("Lathe Profile 2", Vector) = (0, 0, 0, 0)

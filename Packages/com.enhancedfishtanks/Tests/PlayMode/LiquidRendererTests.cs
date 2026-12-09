@@ -16,6 +16,7 @@ namespace EnhancedFishtanks.Tests
         private static readonly int SurfacePointId = Shader.PropertyToID("_SurfacePoint");
         private static readonly int SurfaceNormalId = Shader.PropertyToID("_SurfaceNormal");
         private static readonly int BoxHalfExtentsId = Shader.PropertyToID("_BoxHalfExtents");
+        private static readonly int RippleId = Shader.PropertyToID("_Ripple");
 
         private readonly System.Collections.Generic.List<Object> _created = new System.Collections.Generic.List<Object>();
 
@@ -104,6 +105,56 @@ namespace EnhancedFishtanks.Tests
             Assert.AreEqual(0.9f, water.a, 1e-3f);
             Assert.AreEqual(7f, renderer.SurfaceMaterial.GetFloat("_Absorption"));
             Assert.AreEqual(7f, renderer.BodyMaterial.GetFloat("_Absorption"));
+        }
+
+        [UnityTest]
+        public IEnumerator Ripples_IdleAtRest_GrowWithShaking_AndViscositySmoothsThem()
+        {
+            float previousCapture = Time.captureDeltaTime;
+            Time.captureDeltaTime = 1f / 60f;
+            try
+            {
+                LiquidPreset honey = ScriptableObject.CreateInstance<LiquidPreset>();
+                _created.Add(honey);
+                SetPrivate(honey, "_kinematicViscosity", 2e-3f);
+
+                LiquidRenderer water = CreateTank(new Vector3(-2f, 0f, 0f), Quaternion.identity, 0.8f);
+                LiquidRenderer viscous = CreateTank(new Vector3(2f, 0f, 0f), Quaternion.identity, 0.8f, preset: honey);
+                for (int frame = 0; frame < 5; frame++)
+                {
+                    yield return null;
+                }
+
+                // At rest: the idle shimmer, 10 % of full strength (a·k = 0.004 for the longest ripple).
+                Vector4 rest = water.BodyMaterial.GetVector(RippleId);
+                float longest = LiquidEffectsMath.RippleWavenumber(0);
+                Assert.AreEqual(LiquidEffectsMath.IdleRippleLevel * LiquidEffectsMath.RippleSteepness, rest.x * longest, 2e-4f);
+                Assert.AreEqual(rest, water.SurfaceMaterial.GetVector(RippleId));
+
+                foreach (LiquidRenderer renderer in new[] { water, viscous })
+                {
+                    var motion = renderer.transform.parent.gameObject.AddComponent<ScriptedTankMotion>();
+                    motion.Mode = ScriptedTankMotion.MotionMode.Noise;
+                    motion.Amplitude = new Vector3(0.2f, 0.05f, 0.2f);
+                    motion.Frequency = new Vector3(2f, 2f, 2f);
+                    motion.Play();
+                }
+
+                for (int frame = 0; frame < 60; frame++)
+                {
+                    yield return null;
+                }
+
+                Vector4 shaken = water.BodyMaterial.GetVector(RippleId);
+                Vector4 shakenHoney = viscous.BodyMaterial.GetVector(RippleId);
+                Assert.That(shaken.x, Is.GreaterThan(3f * rest.x), "ripples did not grow with shaking");
+                Assert.That(shakenHoney.z, Is.LessThan(0.15f * shaken.z), "honey should smooth the short ripples");
+                Assert.That(shaken.w, Is.GreaterThan(rest.w), "the ripple clock did not advance");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCapture;
+            }
         }
 
         private LiquidRenderer CreateTank(Vector3 position, Quaternion rotation, float fill,

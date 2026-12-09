@@ -41,6 +41,10 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int ModesZId = Shader.PropertyToID("_ModesZ");
         private static readonly int EvenModesId = Shader.PropertyToID("_EvenModes");
         private static readonly int LiquidBottomId = Shader.PropertyToID("_LiquidBottom");
+        private static readonly int RippleId = Shader.PropertyToID("_Ripple");
+
+        // The ripple clock wraps after this many seconds, so sin(k·x − ω·t) keeps its precision in single floats.
+        private const float RippleClockPeriod = 600f;
         private static readonly int WaterColorId = Shader.PropertyToID("_WaterColor");
         private static readonly int SurfaceColorId = Shader.PropertyToID("_SurfaceColor");
         private static readonly int AbsorptionId = Shader.PropertyToID("_Absorption");
@@ -58,6 +62,7 @@ namespace EnhancedFishtanks.Liquid
         private BoxTankVolume _box;
         private LatheTankVolume _lathe;
         private LiquidSlosh _slosh;
+        private ITankMotionSource _motion;
         private Material _surfaceMaterial;
         private Material _bodyMaterial;
         private bool _hasLoggedInvalidValue;
@@ -80,6 +85,8 @@ namespace EnhancedFishtanks.Liquid
             _lathe = volume as LatheTankVolume;
             // Optional: supplies the liquid preset (colours, absorption). Without it the materials' own values stay.
             _slosh = GetComponentInParent<LiquidSlosh>();
+            // Optional: the tank's agitation drives the cosmetic ripples. Without it they stay at their idle level.
+            _motion = GetComponentInParent<ITankMotionSource>();
 
             string missing = _surfaceRenderer == null ? "Surface Renderer"
                 : _bodyRenderer == null ? "Body Renderer"
@@ -249,6 +256,33 @@ namespace EnhancedFishtanks.Liquid
             _bodyMaterial.SetVector(EvenModesId, evenModes);
             _surfaceMaterial.SetVector(LiquidBottomId, liquidBottom);
             _bodyMaterial.SetVector(LiquidBottomId, liquidBottom);
+
+            Vector4 ripple = RippleUniform();
+            _surfaceMaterial.SetVector(RippleId, ripple);
+            _bodyMaterial.SetVector(RippleId, ripple);
+        }
+
+        /// <summary>
+        /// Cosmetic ripples for this frame: xyz = the three amplitudes (preset strength × agitation × viscosity, see
+        /// <see cref="LiquidEffectsMath.RippleAmplitudes"/>), w = the wrapped ripple clock. Zero amplitudes without a
+        /// slosh (no viscosity to judge by) or for non-finite input.
+        /// </summary>
+        private Vector4 RippleUniform()
+        {
+            Vector3 amplitudes = Vector3.zero;
+            if (_slosh != null)
+            {
+                float strength = _slosh.Preset != null ? _slosh.Preset.RippleStrength : 1f;
+                float level = _motion != null ? LiquidEffectsMath.AgitationLevel(_motion.Agitation) : 0f;
+                amplitudes = LiquidEffectsMath.RippleAmplitudes(strength, level, _slosh.KinematicViscosity);
+            }
+
+            if (!MotionMath.IsFinite(amplitudes))
+            {
+                amplitudes = Vector3.zero;
+            }
+
+            return new Vector4(amplitudes.x, amplitudes.y, amplitudes.z, Mathf.Repeat(Time.time, RippleClockPeriod));
         }
 
         /// <summary>Container type and, for a lathe, its height and packed radius profile.</summary>

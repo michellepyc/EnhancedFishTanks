@@ -34,6 +34,11 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _absorption = 1.5f;
 
+        [Tooltip("Strength of the cosmetic surface ripples (0 = mirror-flat). Agitation and viscosity scale it further.")]
+        [SerializeField]
+        [Range(0f, 1f)]
+        private float _rippleStrength = 1f;
+
         /// <summary>Kinematic viscosity ν (m²/s).</summary>
         public float KinematicViscosity => _kinematicViscosity;
 
@@ -45,6 +50,9 @@ namespace EnhancedFishtanks.Liquid
 
         /// <summary>Absorption coefficient σ (1/m).</summary>
         public float Absorption => _absorption;
+
+        /// <summary>Strength of the cosmetic surface ripples (0–1); see <see cref="LiquidEffectsMath"/>.</summary>
+        public float RippleStrength => _rippleStrength;
 
         /// <summary>
         /// Increases every time the preset is edited in the Inspector, so renderers using it can re-apply the new
@@ -62,6 +70,8 @@ namespace EnhancedFishtanks.Liquid
             _surfaceColor = Clamp01(_surfaceColor);
             // Negative absorption would make the liquid emit light; 50/m is already opaque within 10 cm.
             _absorption = Mathf.Clamp(_absorption, 0f, 50f);
+            // A fraction of full ripple strength.
+            _rippleStrength = Mathf.Clamp01(_rippleStrength);
             Revision++;
         }
 

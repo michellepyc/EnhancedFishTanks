@@ -104,6 +104,44 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
+        public void AxisCrossing_IsTheLevelAlongTheAxis_AndFallsBackOnItsSide()
+        {
+            Assert.AreEqual(0.18f, FillMath.AxisCrossingHeight(0.18, Vector3.up, -0.3f, 0.3f, 0f), 1e-6f);
+            // Tilted 30°: the axis meets the level 0.1 at 0.1 / cos 30°.
+            Vector3 up = UpLocal(Quaternion.Euler(0f, 0f, 30f));
+            Assert.AreEqual(0.1f / Mathf.Cos(30f * Mathf.Deg2Rad), FillMath.AxisCrossingHeight(0.1, up, -0.3f, 0.3f, 0f), 1e-5f);
+            // On its side the axis is parallel to the surface: the fallback, clamped.
+            Assert.AreEqual(0.05f, FillMath.AxisCrossingHeight(0.1, Vector3.right, 0f, 0.1f, 0.05f), 1e-6f);
+        }
+
+        [Test]
+        public void BoxChord_IsTheBoxSizeUpright_AndLongerWhenTilted()
+        {
+            FillMath.BoxChord(HalfExtents, Vector3.zero, Vector3.right, out float forward, out float backward);
+            Assert.AreEqual(0.5f, forward, 1e-6f);
+            Assert.AreEqual(0.5f, backward, 1e-6f);
+
+            // World horizontal seen from a box rolled 20°: the chord reaches the end walls at 0.5 / cos 20°.
+            Vector3 direction = Quaternion.Inverse(Quaternion.Euler(0f, 0f, 20f)) * Vector3.right;
+            FillMath.BoxChord(HalfExtents, Vector3.zero, direction, out forward, out backward);
+            Assert.AreEqual(0.5f / Mathf.Cos(20f * Mathf.Deg2Rad), forward, 1e-5f);
+            Assert.AreEqual(forward, backward, 1e-5f);
+
+            // Off-centre, near the top: the top face cuts the chord short on the rising side.
+            FillMath.BoxChord(HalfExtents, new Vector3(0f, 0.25f, 0f), direction, out forward, out backward);
+            Assert.That(Mathf.Min(forward, backward), Is.LessThan(0.5f));
+            Assert.That(Mathf.Max(forward, backward), Is.EqualTo(0.5f / Mathf.Cos(20f * Mathf.Deg2Rad)).Within(1e-5f));
+        }
+
+        [Test]
+        public void CylinderHalfChord_IsTheRadiusAcross_AndRadiusOverCosAlongTheTilt()
+        {
+            Assert.AreEqual(0.04f, FillMath.CylinderHalfChord(0.04f, Vector3.right), 1e-6f);
+            Vector3 alongTilt = Quaternion.Inverse(Quaternion.Euler(0f, 0f, 40f)) * Vector3.right;
+            Assert.AreEqual(0.04f / Mathf.Cos(40f * Mathf.Deg2Rad), FillMath.CylinderHalfChord(0.04f, alongTilt), 1e-5f);
+        }
+
+        [Test]
         public void SegmentIntegral_IsTheAntiderivativeOfTheSegmentArea()
         {
             const double radius = 0.04;

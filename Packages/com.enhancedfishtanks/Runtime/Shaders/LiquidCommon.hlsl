@@ -31,6 +31,8 @@ CBUFFER_START(UnityPerMaterial)
     float4 _EvenModes;          // symmetric modes (m): box (X m=2, X m=4, Z m=2, Z m=4); lathe (axisymmetric 1, 2, -, -)
     float4 _LiquidBottom;       // xyz: a point on the level underside of liquid floating off the floor; w: 1 while it floats
     float4 _Ripple;             // xyz: amplitudes (m) of the three cosmetic ripples; w: ripple clock (s)
+    float4 _SurfaceFrame;       // free surface frame: xy = horizontal slosh axis X (world x, z); zw = half-widths along X and Z (m)
+    float4 _SurfaceCentre;      // xy: world x, z of the surface centre; z: surface radius of a lathed container (m)
     float4 _FoamParams;         // x: foam amount 0-1; y: foam band width at the walls (m); z: head/meniscus thickness (m); w: clock (s)
     half4 _WaterColor;          // rgb: body colour; a: maximum opacity
     half4 _SurfaceColor;        // rgb: surface tint; a: strength of the surface tint
@@ -186,20 +188,31 @@ static const float2 LiquidAxisymmetricWallValues = float2(-0.402759, 0.300116);
 static const float4 LiquidCylinderRoots = float4(1.8412, 5.3314, 8.5363, 11.7060);
 static const float4 LiquidCylinderWallValues = float4(0.581865, -0.346126, 0.273300, -0.233304);
 
+// Coordinates (s, t) of a world point in the free surface's own frame: along the two horizontal slosh axes,
+// measured from the surface centre (LiquidSlosh.SurfaceFrame / SurfaceCentre). Axis Z is axis X turned 90° about up.
+float2 SurfaceFrameCoordinates(float3 positionWS)
+{
+    float2 offset = positionWS.xz - _SurfaceCentre.xy;
+    float2 axisX = _SurfaceFrame.xy;
+    float2 axisZ = float2(-axisX.y, axisX.x);
+    return float2(dot(offset, axisX), dot(offset, axisZ));
+}
+
 // Surface height of the cylinder modes at a container point (lathe frame, axis at x = z = 0):
 //   η = Σ βₙ·J₁(ξₙr/R)/J₁(ξₙ)·x/r + Σ βₙ'·J₁(ξₙr/R)/J₁(ξₙ)·z/r   (Dodge 2000), r clamped to R.
-float LatheSurfaceOffset(float3 pointCS)
+float LatheSurfaceOffset(float2 st)
 {
-    float radius = max(_BoxHalfExtents.x, 1e-4);
+    // The level ellipse of a tilted lathe is mapped onto a circle of the surface radius (upright: identity).
+    float radius = max(_SurfaceCentre.z, 1e-4);
+    float2 q = st * radius / max(_SurfaceFrame.zw, 1e-4);
     // On the axis the shapes are zero (J₁(0) = 0); a tiny floor on r avoids dividing by zero there.
-    float r = max(length(pointCS.xz), 1e-6);
+    float r = max(length(q), 1e-6);
     float clampedR = min(r, radius);
     float4 kr = LiquidCylinderRoots * (clampedR / radius);
     float4 shape = float4(BesselJ1(kr.x), BesselJ1(kr.y), BesselJ1(kr.z), BesselJ1(kr.w)) / LiquidCylinderWallValues;
     float2 lr = LiquidAxisymmetricRoots * (clampedR / radius);
     float2 axisymmetric = float2(BesselJ0(lr.x), BesselJ0(lr.y)) / LiquidAxisymmetricWallValues;
-    return (dot(_ModesX, shape) * pointCS.x + dot(_ModesZ, shape) * pointCS.z) / r +
-           dot(_EvenModes.xy, axisymmetric);
+    return (dot(_ModesX, shape) * q.x + dot(_ModesZ, shape) * q.y) / r + dot(_EvenModes.xy, axisymmetric);
 }
 
 // Mode numbers of the four simulated modes per axis (only odd modes respond to horizontal shaking).
@@ -251,24 +264,24 @@ float2 RippleGradient(float3 pointCS)
 // Mirrors LiquidSlosh.SurfaceHeightOffset, plus the cosmetic ripples (which the C# side leaves out).
 float SurfaceOffset(float3 positionWS)
 {
-    float3 pointCS = ToContainerPoint(positionWS);
+    float2 st = SurfaceFrameCoordinates(positionWS);
     float offset;
     if (IsLathe())
     {
-        offset = LatheSurfaceOffset(pointCS);
+        offset = LatheSurfaceOffset(st);
     }
     else
     {
-        float2 halfLength = max(_BoxHalfExtents.xz, 1e-4);
-        float2 q = clamp(pointCS.xz, -halfLength, halfLength);
+        float2 halfLength = max(_SurfaceFrame.zw, 1e-4);
+        float2 q = clamp(st, -halfLength, halfLength);
         float2 evenPhaseX = LiquidEvenModeNumbers * PI * (q.x + halfLength.x) / (2.0 * halfLength.x);
         float2 evenPhaseZ = LiquidEvenModeNumbers * PI * (q.y + halfLength.y) / (2.0 * halfLength.y);
-        offset = dot(_ModesX, cos(ModePhases(pointCS.x, halfLength.x))) +
-                 dot(_ModesZ, cos(ModePhases(pointCS.z, halfLength.y))) +
+        offset = dot(_ModesX, cos(ModePhases(st.x, halfLength.x))) +
+                 dot(_ModesZ, cos(ModePhases(st.y, halfLength.y))) +
                  dot(_EvenModes.xy, cos(evenPhaseX)) + dot(_EvenModes.zw, cos(evenPhaseZ));
     }
 
-    return offset + RippleOffset(pointCS);
+    return offset + RippleOffset(ToContainerPoint(positionWS));
 }
 
 // Signed height of a point above the liquid's free surface (m): positive in the air, negative in the liquid.
@@ -344,34 +357,35 @@ float ContainerExitDistance(float3 originCS, float3 directionCS)
 // world-to-container rotation).
 float3 SurfaceNormalAt(float3 positionWS)
 {
-    float2 halfLength = max(_BoxHalfExtents.xz, 1e-4);
-    float3 pointCS = ToContainerPoint(positionWS);
+    float2 st = SurfaceFrameCoordinates(positionWS);
     float2 gradient;
     if (IsLathe())
     {
         // Central differences over ±1 mm: the Bessel shapes have no cheap closed-form gradient here.
         const float delta = 0.001;
-        gradient.x = (LatheSurfaceOffset(pointCS + float3(delta, 0.0, 0.0)) -
-                      LatheSurfaceOffset(pointCS - float3(delta, 0.0, 0.0))) / (2.0 * delta);
-        gradient.y = (LatheSurfaceOffset(pointCS + float3(0.0, 0.0, delta)) -
-                      LatheSurfaceOffset(pointCS - float3(0.0, 0.0, delta))) / (2.0 * delta);
+        gradient.x = (LatheSurfaceOffset(st + float2(delta, 0.0)) - LatheSurfaceOffset(st - float2(delta, 0.0))) /
+                     (2.0 * delta);
+        gradient.y = (LatheSurfaceOffset(st + float2(0.0, delta)) - LatheSurfaceOffset(st - float2(0.0, delta))) /
+                     (2.0 * delta);
     }
     else
     {
-        float2 q = clamp(pointCS.xz, -halfLength, halfLength);
+        float2 halfLength = max(_SurfaceFrame.zw, 1e-4);
+        float2 q = clamp(st, -halfLength, halfLength);
         float2 evenKX = LiquidEvenModeNumbers * PI / (2.0 * halfLength.x);
         float2 evenKZ = LiquidEvenModeNumbers * PI / (2.0 * halfLength.y);
-        gradient.x = -dot(_ModesX, LiquidModeNumbers * PI / (2.0 * halfLength.x) * sin(ModePhases(pointCS.x, halfLength.x)))
+        gradient.x = -dot(_ModesX, LiquidModeNumbers * PI / (2.0 * halfLength.x) * sin(ModePhases(st.x, halfLength.x)))
                      - dot(_EvenModes.xy, evenKX * sin(evenKX * (q.x + halfLength.x)));
-        gradient.y = -dot(_ModesZ, LiquidModeNumbers * PI / (2.0 * halfLength.y) * sin(ModePhases(pointCS.z, halfLength.y)))
+        gradient.y = -dot(_ModesZ, LiquidModeNumbers * PI / (2.0 * halfLength.y) * sin(ModePhases(st.y, halfLength.y)))
                      - dot(_EvenModes.zw, evenKZ * sin(evenKZ * (q.y + halfLength.y)));
     }
 
-    gradient += RippleGradient(pointCS);
-
-    float3 axisXWS = _WorldToContainer[0].xyz;
-    float3 axisZWS = _WorldToContainer[2].xyz;
-    return normalize(_SurfaceNormal.xyz - axisXWS * gradient.x - axisZWS * gradient.y);
+    // Slosh slopes along the horizontal surface axes; the cosmetic ripples' slopes along the container's own axes.
+    float3 axisXWS = float3(_SurfaceFrame.x, 0.0, _SurfaceFrame.y);
+    float3 axisZWS = float3(-_SurfaceFrame.y, 0.0, _SurfaceFrame.x);
+    float2 ripple = RippleGradient(ToContainerPoint(positionWS));
+    return normalize(_SurfaceNormal.xyz - axisXWS * gradient.x - axisZWS * gradient.y -
+                     _WorldToContainer[0].xyz * ripple.x - _WorldToContainer[2].xyz * ripple.y);
 }
 
 // Distance along a ray to the sloshing surface, starting from a first guess t (normally the hit with the rest

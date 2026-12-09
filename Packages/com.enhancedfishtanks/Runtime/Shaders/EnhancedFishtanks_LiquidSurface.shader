@@ -19,6 +19,8 @@ Shader "EnhancedFishtanks/LiquidSurface"
         [HideInInspector] _EvenModes ("Slosh Even Modes", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LiquidBottom ("Liquid Bottom", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Ripple ("Ripples", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _SurfaceFrame ("Surface Frame", Vector) = (1, 0, 0.5, 0.5)
+        [HideInInspector] _SurfaceCentre ("Surface Centre", Vector) = (0, 0, 0, 0)
         [HideInInspector] _FoamParams ("Foam Parameters", Vector) = (0, 0, 0, 0)
         [HideInInspector] _AbsorptionTint ("Absorption Tint", Vector) = (1, 1, 1, 0)
         [HideInInspector] _FoamColor ("Foam Colour", Color) = (0.95, 0.98, 1, 0.85)

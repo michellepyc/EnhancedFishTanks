@@ -374,6 +374,28 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
+        public IEnumerator TiltedTank_SloshesOnItsLongerSurface()
+        {
+            (LiquidSlosh slosh, ScriptedTankMotion motion) =
+                CreateTank(Vector3.zero, SloshMath.WaterKinematicViscosity);
+            motion.enabled = false;
+            slosh.FillLevel01 = 0.5f;
+            yield return null;
+            Assert.AreEqual(0.5f, slosh.SurfaceFrame.z, 1e-4f, "upright: the surface is the box's own length");
+
+            // Rolled 20°: the level surface through the centre crosses the tilted box over 0.5/cos 20° each way.
+            slosh.transform.rotation = Quaternion.Euler(0f, 0f, 20f);
+            slosh.GetComponent<TankMotionState>().ResetMotion();
+            yield return null;
+
+            float half = slosh.SurfaceFrame.z;
+            Assert.AreEqual(0.5f / Mathf.Cos(20f * Mathf.Deg2Rad), half, 1e-3f);
+            Assert.AreEqual(SloshMath.RectangularFrequency(2f * half, slosh.FillDepth), slosh.NaturalFrequencyX, 1e-3f);
+            // Symmetric cut at 50 %: the surface centre stays on the box centre.
+            Assert.AreEqual(0f, slosh.SurfaceCentre.x, 1e-4f);
+        }
+
+        [UnityTest]
         public IEnumerator TiltingTheTank_KeepsTheLiquidVolume()
         {
             (LiquidSlosh slosh, ScriptedTankMotion motion) =

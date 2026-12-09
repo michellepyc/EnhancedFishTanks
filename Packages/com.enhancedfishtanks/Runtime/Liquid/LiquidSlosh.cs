@@ -20,8 +20,10 @@ namespace EnhancedFishtanks.Liquid
     /// that volume (exact box and lathe volume formulas, see <see cref="FillMath"/>).</item>
     /// <item>The surface is a sum of linear sloshing modes along each of the container's two horizontal axes:
     /// η = Σ βₘ·ψₘ(x) + Σ βₙ·ψₙ(z). A box tank uses its odd rectangular modes m = 1, 3, 5, 7; a lathed container
-    /// (cup, bottle) uses the first four antisymmetric cylinder modes J₁(ξₙr/R)·cosθ (and ·sinθ), with R its
-    /// largest radius. These are the only modes horizontal shaking excites (see <see cref="SloshMath"/>). Each mode is a damped oscillator with its own natural frequency from the
+    /// (cup, bottle) uses the first four antisymmetric cylinder modes J₁(ξₙr/R)·cosθ (and ·sinθ), with R the radius
+    /// of its free surface (narrower in a bottle's shoulder). All modes live in the free surface's own frame: two
+    /// horizontal axes through the point where the container axis crosses the surface, sized to the surface's
+    /// actual width, which grows when the container tilts. These are the only modes horizontal shaking excites (see <see cref="SloshMath"/>). Each mode is a damped oscillator with its own natural frequency from the
     /// dispersion relation ω² = g_eff·k·tanh(kh), driven by the tank's exact per-frame change in velocity. The
     /// effective gravity includes the tank's vertical acceleration, so lifting the tank stiffens the slosh and
     /// dropping it softens it.</item>
@@ -151,6 +153,16 @@ namespace EnhancedFishtanks.Liquid
         private double _bottomLevel;
         private double _surfaceLevel;
 
+        // The free surface's own frame this frame (see UpdateSurfaceFrame): horizontal slosh axes, half-widths along
+        // them, the chords' centre, where the container axis crosses the surface, and a lathe's surface radius.
+        private Vector3 _surfaceAxisX = Vector3.right;
+        private Vector3 _surfaceAxisZ = Vector3.forward;
+        private float _surfaceHalfX = 0.5f;
+        private float _surfaceHalfZ = 0.5f;
+        private Vector3 _surfaceCentre;
+        private Vector3 _surfaceAxisPoint;
+        private float _surfaceRadius;
+
         /// <inheritdoc />
         public Plane SurfacePlane { get; private set; } = new Plane(Vector3.up, 0f);
 
@@ -266,6 +278,18 @@ namespace EnhancedFishtanks.Liquid
         public Vector3 BottomPoint { get; private set; }
 
         /// <summary>
+        /// The free surface's frame, packed for the shaders: (x, z of the horizontal slosh axis X, half-width of the
+        /// surface along X, half-width along Z) in metres. Axis Z is axis X turned 90° about world up.
+        /// </summary>
+        public Vector4 SurfaceFrame => new Vector4(_surfaceAxisX.x, _surfaceAxisX.z, _surfaceHalfX, _surfaceHalfZ);
+
+        /// <summary>
+        /// The free surface's centre, packed for the shaders: (world x, world z, a lathed container's surface radius,
+        /// 0). Mode shapes are measured from this point.
+        /// </summary>
+        public Vector4 SurfaceCentre => new Vector4(_surfaceCentre.x, _surfaceCentre.z, _surfaceRadius, 0f);
+
+        /// <summary>
         /// Strength of the vertical response (0 = ideal-fluid theory, where only Faraday resonance reacts to vertical
         /// motion). See <see cref="SloshMath.VerticalResponseForcing"/>.
         /// </summary>
@@ -313,22 +337,26 @@ namespace EnhancedFishtanks.Liquid
                 return 0f;
             }
 
-            Transform container = ContainerTransform;
-            Vector3 local = Quaternion.Inverse(container.rotation) * (worldPosition - container.position);
+            // Coordinates along the surface's horizontal slosh axes, measured from its centre.
+            Vector3 offset = worldPosition - _surfaceCentre;
+            float s = Vector3.Dot(offset, _surfaceAxisX);
+            float t = Vector3.Dot(offset, _surfaceAxisZ);
             Vector4 ax = ModeAmplitudesX;
             Vector4 az = ModeAmplitudesZ;
             float height = 0f;
             if (_lathe != null)
             {
-                // Cylinder modes about the container axis (x, z measured from it).
-                float radius = _lathe.MaxRadius;
+                // Cylinder modes on a circle of the surface radius; a tilted lathe's level ellipse is mapped onto it.
+                float radius = Mathf.Max(_surfaceRadius, LatheMath.MinimumRadius);
+                float x = s * radius / _surfaceHalfX;
+                float z = t * radius / _surfaceHalfZ;
                 for (int i = 0; i < ModeCount; i++)
                 {
-                    height += ax[i] * SloshMath.CylinderModeShape(radius, i, local.x, local.z) +
-                              az[i] * SloshMath.CylinderModeShape(radius, i, local.z, local.x);
+                    height += ax[i] * SloshMath.CylinderModeShape(radius, i, x, z) +
+                              az[i] * SloshMath.CylinderModeShape(radius, i, z, x);
                 }
 
-                float r = Mathf.Sqrt(local.x * local.x + local.z * local.z);
+                float r = Mathf.Sqrt(x * x + z * z);
                 Vector4 axisymmetric = EvenModeAmplitudes;
                 for (int i = 0; i < EvenModeCount; i++)
                 {
@@ -338,19 +366,19 @@ namespace EnhancedFishtanks.Liquid
                 return height;
             }
 
-            Vector3 size = _box.InnerSize;
+            float lengthX = 2f * _surfaceHalfX;
+            float lengthZ = 2f * _surfaceHalfZ;
             for (int i = 0; i < ModeCount; i++)
             {
                 int m = SloshMath.ModeNumber(i);
-                height += ax[i] * SloshMath.ModeShape(size.x, m, local.x) + az[i] * SloshMath.ModeShape(size.z, m, local.z);
+                height += ax[i] * SloshMath.ModeShape(lengthX, m, s) + az[i] * SloshMath.ModeShape(lengthZ, m, t);
             }
 
             Vector4 even = EvenModeAmplitudes;
             for (int i = 0; i < EvenModeCount; i++)
             {
                 int m = SloshMath.EvenModeNumber(i);
-                height += even[i] * SloshMath.ModeShape(size.x, m, local.x) +
-                          even[i + 2] * SloshMath.ModeShape(size.z, m, local.z);
+                height += even[i] * SloshMath.ModeShape(lengthX, m, s) + even[i + 2] * SloshMath.ModeShape(lengthZ, m, t);
             }
 
             return height;
@@ -429,7 +457,6 @@ namespace EnhancedFishtanks.Liquid
         {
             Transform container = ContainerTransform;
             Quaternion rotation = container.rotation;
-            Vector3 center = ContainerCenter();
 
             // Rest surface: the level that keeps the liquid's volume (solved only when the pose or fill changed),
             // raised with the liquid while it floats off the floor. P = container centre horizontally, at that
@@ -441,12 +468,15 @@ namespace EnhancedFishtanks.Liquid
             }
 
             PlaceLiquid();
-            Vector3 point = new Vector3(center.x, container.position.y + (float)_surfaceLevel, center.z);
-            Vector3 bottomPoint = new Vector3(center.x, container.position.y + (float)_bottomLevel, center.z);
             FillDepth = (float)(_surfaceLevel - _bottomLevel);
 
-            // Tank X and Z projected onto the horizontal plane: the two directions the surface can slosh along.
+            // Tank X projected onto the horizontal plane, and the horizontal direction at right angles to it: the two
+            // directions the surface sloshes along. Then the surface's own frame and size along them.
             HorizontalAxes(rotation, out Vector3 axisX, out Vector3 axisZ);
+            UpdateSurfaceFrame(container, axisX, axisZ);
+            Vector3 point = new Vector3(_surfaceAxisPoint.x, container.position.y + (float)_surfaceLevel,
+                _surfaceAxisPoint.z);
+            Vector3 bottomPoint = new Vector3(point.x, container.position.y + (float)_bottomLevel, point.z);
 
             // Gravity felt by the liquid: g plus the tank's unfiltered upward acceleration. Unfiltered so that
             // vertical vibration of several hertz keeps its full strength: it modulates every mode's restoring force
@@ -455,11 +485,12 @@ namespace EnhancedFishtanks.Liquid
                 ? SloshMath.EffectiveGravity(Vector3.Dot(_motion.RawLinearAcceleration, Vector3.up))
                 : SloshMath.Gravity;
 
-            float lengthX = AxisLength(true);
-            float lengthZ = AxisLength(false);
+            // Mode sizes from the actual free surface: a box's chords, or a lathe's radius at the surface height.
+            float lengthX = SurfaceLength(true);
+            float lengthZ = SurfaceLength(false);
             if (_lathe != null)
             {
-                float radius = _lathe.MaxRadius;
+                float radius = 0.5f * lengthX;
                 UpdateCylinderModeConstants(radius, _frequencyX, _viscousDampingX, _forcingX);
                 UpdateCylinderModeConstants(radius, _frequencyZ, _viscousDampingZ, _forcingZ);
                 UpdateAxisymmetricModeConstants(radius, _evenFrequencyX, _evenViscousDampingX);
@@ -782,7 +813,7 @@ namespace EnhancedFishtanks.Liquid
 
         /// <summary>
         /// World centre of the container's inner shape: the box centre, or half-way up a lathed container's axis.
-        /// The rest surface point sits above it horizontally.
+        /// Used to place the edit-mode gizmo before the surface frame exists.
         /// </summary>
         private Vector3 ContainerCenter()
         {
@@ -792,15 +823,66 @@ namespace EnhancedFishtanks.Liquid
                 : container.position;
         }
 
-        /// <summary>Length of the container along its X (or Z) axis: the box size, or a lathe's largest diameter.</summary>
-        private float AxisLength(bool alongX)
+        /// <summary>
+        /// Length of the free surface along its X (or Z) slosh axis: a box's chord, or a lathe's surface diameter
+        /// (the circle its modes live on).
+        /// </summary>
+        private float SurfaceLength(bool alongX)
         {
             if (_lathe != null)
             {
-                return 2f * _lathe.MaxRadius;
+                return 2f * Mathf.Max(_surfaceRadius, LatheMath.MinimumRadius);
             }
 
-            return alongX ? _box.InnerSize.x : _box.InnerSize.z;
+            return 2f * (alongX ? _surfaceHalfX : _surfaceHalfZ);
+        }
+
+        /// <summary>
+        /// The free surface's own frame for this frame's pose and level: the point where the container's axis
+        /// crosses the surface, the half-width of the surface along each horizontal slosh axis (its chord through
+        /// that point: a tilted box's surface is longer than the box, a tilted lathe's surface is an ellipse R/cos θ
+        /// long along the tilt), and the centre of those chords. A lathe's modes use the profile radius at the
+        /// crossing height, so a bottle filled into its shoulder sloshes with the narrower surface's faster modes.
+        /// Upright containers get exactly their own size and centre.
+        /// </summary>
+        private void UpdateSurfaceFrame(Transform container, Vector3 axisX, Vector3 axisZ)
+        {
+            Quaternion toLocal = Quaternion.Inverse(container.rotation);
+            Vector3 directionX = toLocal * axisX;
+            Vector3 directionZ = toLocal * axisZ;
+            float forwardX;
+            float backwardX;
+            float forwardZ;
+            float backwardZ;
+            Vector3 axisPoint;
+            if (_lathe != null)
+            {
+                float height = _lathe.Height;
+                float y = FillMath.AxisCrossingHeight(_surfaceLevel, _upLocal, 0f, height, 0.5f * height);
+                axisPoint = new Vector3(0f, y, 0f);
+                _surfaceRadius = LatheMath.RadiusAt(_latheRadii, height, y);
+                forwardX = backwardX = FillMath.CylinderHalfChord(_surfaceRadius, directionX);
+                forwardZ = backwardZ = FillMath.CylinderHalfChord(_surfaceRadius, directionZ);
+            }
+            else
+            {
+                Vector3 half = _box.HalfExtents;
+                float y = FillMath.AxisCrossingHeight(_surfaceLevel, _upLocal, -half.y, half.y, 0f);
+                axisPoint = new Vector3(0f, y, 0f);
+                _surfaceRadius = 0f;
+                FillMath.BoxChord(half, axisPoint, directionX, out forwardX, out backwardX);
+                FillMath.BoxChord(half, axisPoint, directionZ, out forwardZ, out backwardZ);
+            }
+
+            _surfaceAxisX = axisX;
+            _surfaceAxisZ = axisZ;
+            _surfaceHalfX = Mathf.Max(0.5f * (forwardX + backwardX), 1e-3f);
+            _surfaceHalfZ = Mathf.Max(0.5f * (forwardZ + backwardZ), 1e-3f);
+            // Volumes ignore scale, so the axis point is placed by position and rotation only.
+            _surfaceAxisPoint = container.position + container.rotation * axisPoint;
+            // Chord midpoints: off the axis point when a tilted box's faces cut the surface unevenly.
+            _surfaceCentre = _surfaceAxisPoint + axisX * (0.5f * (forwardX - backwardX)) +
+                             axisZ * (0.5f * (forwardZ - backwardZ));
         }
 
         /// <summary>Largest |ψ| of mode i (1 for box modes; more for higher cylinder modes).</summary>
@@ -922,26 +1004,26 @@ namespace EnhancedFishtanks.Liquid
         }
 
         /// <summary>
-        /// The tank's local X and Z axes projected onto the horizontal plane and normalized. If one of them is
-        /// (nearly) vertical, it is rebuilt perpendicular to the other so the pair stays usable.
+        /// The two horizontal slosh axes: the tank's local X projected onto the horizontal plane, and the horizontal
+        /// direction at right angles to it (X × up, which is the projected Z for a tank tilted about one axis). If X
+        /// is (nearly) vertical, the projected Z is used and X rebuilt from it. Always a right-angled unit pair.
         /// </summary>
         private static void HorizontalAxes(Quaternion rotation, out Vector3 axisX, out Vector3 axisZ)
         {
             Vector3 x = Vector3.ProjectOnPlane(rotation * Vector3.right, Vector3.up);
-            Vector3 z = Vector3.ProjectOnPlane(rotation * Vector3.forward, Vector3.up);
             const float minimumSquaredLength = 1e-6f;
 
-            if (z.sqrMagnitude < minimumSquaredLength)
+            if (x.sqrMagnitude < minimumSquaredLength)
             {
-                axisX = x.normalized;
-                // Unity is left-handed: right × up = forward.
-                axisZ = Vector3.Cross(axisX, Vector3.up);
+                axisZ = Vector3.ProjectOnPlane(rotation * Vector3.forward, Vector3.up).normalized;
+                // up × forward = right.
+                axisX = Vector3.Cross(Vector3.up, axisZ);
                 return;
             }
 
-            axisZ = z.normalized;
-            // up × forward = right.
-            axisX = x.sqrMagnitude < minimumSquaredLength ? Vector3.Cross(Vector3.up, axisZ) : x.normalized;
+            axisX = x.normalized;
+            // Unity is left-handed: right × up = forward.
+            axisZ = Vector3.Cross(axisX, Vector3.up);
         }
 
         private static float ClampVerticalResponse(float value)
@@ -1012,8 +1094,9 @@ namespace EnhancedFishtanks.Liquid
                 : new Vector3(center.x, ContainerTransform.position.y + (float)_level, center.z);
             Vector3 normal = Application.isPlaying ? SurfaceNormal : Vector3.up;
 
-            // Cyan: the mean surface plane as a square sized to the container's footprint.
-            float size = Mathf.Max(AxisLength(true), AxisLength(false));
+            // Cyan: the mean surface plane as a square sized to the surface (in edit mode, the container footprint).
+            float footprint = _lathe != null ? 2f * _lathe.MaxRadius : Mathf.Max(_box.InnerSize.x, _box.InnerSize.z);
+            float size = Application.isPlaying ? 2f * Mathf.Max(_surfaceHalfX, _surfaceHalfZ) : footprint;
             Gizmos.color = new Color(0.2f, 0.9f, 1f, 0.8f);
             Gizmos.matrix = Matrix4x4.TRS(point, Quaternion.FromToRotation(Vector3.up, normal), Vector3.one);
             Gizmos.DrawWireCube(Vector3.zero, new Vector3(size, 0f, size));
@@ -1029,16 +1112,14 @@ namespace EnhancedFishtanks.Liquid
                 return;
             }
 
-            // Yellow: the actual modal surface profile along the container's X axis through the centre.
+            // Yellow: the actual modal surface profile along the surface's X axis through its centre.
             Gizmos.color = Color.yellow;
-            Vector3 axis = ContainerTransform.rotation * Vector3.right;
             const int segments = 24;
             Vector3 previous = Vector3.zero;
             for (int i = 0; i <= segments; i++)
             {
-                float x = (i / (float)segments - 0.5f) * AxisLength(true);
-                Vector3 onPlane = new Vector3(center.x, point.y, center.z) +
-                                  Vector3.ProjectOnPlane(axis, Vector3.up).normalized * x;
+                float x = (i / (float)segments - 0.5f) * 2f * _surfaceHalfX;
+                Vector3 onPlane = new Vector3(_surfaceCentre.x, point.y, _surfaceCentre.z) + _surfaceAxisX * x;
                 Vector3 sample = onPlane + Vector3.up * SurfaceHeightOffset(onPlane);
                 if (i > 0)
                 {

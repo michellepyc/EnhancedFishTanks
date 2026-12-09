@@ -42,6 +42,8 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int EvenModesId = Shader.PropertyToID("_EvenModes");
         private static readonly int LiquidBottomId = Shader.PropertyToID("_LiquidBottom");
         private static readonly int RippleId = Shader.PropertyToID("_Ripple");
+        private static readonly int SurfaceFrameId = Shader.PropertyToID("_SurfaceFrame");
+        private static readonly int SurfaceCentreId = Shader.PropertyToID("_SurfaceCentre");
         private static readonly int FoamColorId = Shader.PropertyToID("_FoamColor");
         private static readonly int AbsorptionTintId = Shader.PropertyToID("_AbsorptionTint");
         private static readonly int FoamParamsId = Shader.PropertyToID("_FoamParams");
@@ -233,10 +235,15 @@ namespace EnhancedFishtanks.Liquid
             Vector4 evenModes = Vector4.zero;
             // w = 0: the liquid rests on the floor and the shaders ignore the underside plane.
             Vector4 liquidBottom = Vector4.zero;
+            // The free surface's frame (axis X, half-widths) and centre; a flat IWaterSurface has no modes to place.
+            Vector4 surfaceFrame = new Vector4(1f, 0f, 1f, 1f);
+            Vector4 surfaceCentre = Vector4.zero;
             if (_slosh != null)
             {
                 normal = Vector3.up;
                 point = _slosh.SurfacePoint;
+                surfaceFrame = _slosh.SurfaceFrame;
+                surfaceCentre = _slosh.SurfaceCentre;
                 modesX = _slosh.ModeAmplitudesX;
                 modesZ = _slosh.ModeAmplitudesZ;
                 evenModes = _slosh.EvenModeAmplitudes;
@@ -254,12 +261,15 @@ namespace EnhancedFishtanks.Liquid
                 point = plane.ClosestPointOnPlane(containerPosition);
             }
 
-            if (!MotionMath.IsFinite(modesX) || !MotionMath.IsFinite(modesZ) || !MotionMath.IsFinite(evenModes))
+            if (!MotionMath.IsFinite(modesX) || !MotionMath.IsFinite(modesZ) || !MotionMath.IsFinite(evenModes) ||
+                !MotionMath.IsFinite(surfaceFrame) || !MotionMath.IsFinite(surfaceCentre))
             {
                 // A bad mode amplitude must never reach the GPU; draw the rest plane instead.
                 modesX = Vector4.zero;
                 modesZ = Vector4.zero;
                 evenModes = Vector4.zero;
+                surfaceFrame = new Vector4(1f, 0f, 1f, 1f);
+                surfaceCentre = Vector4.zero;
             }
 
             if (!MotionMath.IsFinite(normal) || normal.sqrMagnitude < 0.25f || !MotionMath.IsFinite(point) ||
@@ -309,6 +319,11 @@ namespace EnhancedFishtanks.Liquid
             _bodyMaterial.SetVector(EvenModesId, evenModes);
             _surfaceMaterial.SetVector(LiquidBottomId, liquidBottom);
             _bodyMaterial.SetVector(LiquidBottomId, liquidBottom);
+
+            _surfaceMaterial.SetVector(SurfaceFrameId, surfaceFrame);
+            _bodyMaterial.SetVector(SurfaceFrameId, surfaceFrame);
+            _surfaceMaterial.SetVector(SurfaceCentreId, surfaceCentre);
+            _bodyMaterial.SetVector(SurfaceCentreId, surfaceCentre);
 
             Vector4 ripple = RippleUniform();
             _surfaceMaterial.SetVector(RippleId, ripple);

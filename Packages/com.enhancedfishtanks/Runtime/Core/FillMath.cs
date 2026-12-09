@@ -259,6 +259,60 @@ namespace EnhancedFishtanks
             return r2 * s * System.Math.Acos(-s / radius) + r2 * System.Math.Sqrt(rest) - rest * System.Math.Sqrt(rest) / 3.0;
         }
 
+        /// <summary>
+        /// Height along the container's local Y axis where that axis crosses the level plane u·p = level:
+        /// y = level / u_y, clamped to [<paramref name="min"/>, <paramref name="max"/>]. When the container lies
+        /// almost on its side (|u_y| small) the axis barely crosses the surface, so <paramref name="fallback"/> is used.
+        /// </summary>
+        public static float AxisCrossingHeight(double level, Vector3 upLocal, float min, float max, float fallback)
+        {
+            if (Mathf.Abs(upLocal.y) < 0.05f)
+            {
+                return Mathf.Clamp(fallback, min, max);
+            }
+
+            return Mathf.Clamp((float)(level / upLocal.y), min, max);
+        }
+
+        /// <summary>
+        /// How far a line from <paramref name="pointLocal"/> along ±<paramref name="directionLocal"/> runs before it
+        /// leaves the box [−h, h] (local space, unit direction): <paramref name="forward"/> along +d,
+        /// <paramref name="backward"/> along −d. On a level plane this is the free surface's chord through the point.
+        /// </summary>
+        public static void BoxChord(Vector3 halfExtents, Vector3 pointLocal, Vector3 directionLocal, out float forward,
+            out float backward)
+        {
+            forward = float.MaxValue;
+            backward = float.MaxValue;
+            for (int i = 0; i < 3; i++)
+            {
+                float d = directionLocal[i];
+                if (Mathf.Abs(d) < 1e-6f)
+                {
+                    continue;
+                }
+
+                float h = halfExtents[i];
+                float p = Mathf.Clamp(pointLocal[i], -h, h);
+                // Moving forward the face ahead is at +h (d > 0) or −h (d < 0); moving backward, the opposite face.
+                forward = Mathf.Min(forward, d > 0f ? (h - p) / d : (h + p) / -d);
+                backward = Mathf.Min(backward, d > 0f ? (h + p) / d : (h - p) / -d);
+            }
+
+            forward = Mathf.Max(forward == float.MaxValue ? 0f : forward, 0f);
+            backward = Mathf.Max(backward == float.MaxValue ? 0f : backward, 0f);
+        }
+
+        /// <summary>
+        /// Half-chord of a circular cylinder of radius R (axis = local Y) along a unit direction through its axis:
+        /// R / √(1 − d_y²). A level plane cuts a tilted cylinder in an ellipse; this is its semi-axis along d.
+        /// </summary>
+        public static float CylinderHalfChord(float radius, Vector3 directionLocal)
+        {
+            float horizontal = Mathf.Sqrt(Mathf.Max(1f - directionLocal.y * directionLocal.y, 1e-4f));
+            return radius / horizontal;
+        }
+
         /// <summary>Length of [y0, y1] where uy·y ≤ L.</summary>
         private static double BelowLength(double y0, double y1, double uy, double level)
         {

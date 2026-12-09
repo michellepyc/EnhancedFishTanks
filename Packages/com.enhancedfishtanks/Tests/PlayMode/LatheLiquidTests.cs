@@ -17,6 +17,7 @@ namespace EnhancedFishtanks.Tests
     public class LatheLiquidTests
     {
         private const float CupRadius = 0.04f;
+        private const float BottleHeight = 0.25f;
         private const float CupHeight = 0.10f;
 
         private readonly List<Object> _created = new List<Object>();
@@ -104,17 +105,54 @@ namespace EnhancedFishtanks.Tests
             Assert.AreEqual(1.05f, material.GetVector("_SurfacePoint").y, 1e-4f);
         }
 
+        [UnityTest]
+        public IEnumerator BottleFilledIntoItsShoulder_SloshesWithTheNarrowerSurface()
+        {
+            // 80 % of 25 cm puts the surface in the shoulder (body radius 4 cm narrows towards the 1.2 cm neck).
+            (LiquidSlosh slosh, _) = CreateLathe(Vector3.zero, 0.8f, BottleRadii(), BottleHeight);
+            yield return null;
+
+            float surfaceRadius = slosh.SurfaceCentre.z;
+            Assert.That(surfaceRadius, Is.LessThan(0.03f).And.GreaterThan(0.012f), "surface not in the shoulder");
+            Assert.AreEqual(SloshMath.CylindricalFrequency(surfaceRadius, slosh.FillDepth), slosh.NaturalFrequencyX, 1e-3f);
+            Assert.That(slosh.NaturalFrequencyX,
+                Is.GreaterThan(SloshMath.CylindricalFrequency(CupRadius, slosh.FillDepth)), "should slosh faster than the body");
+            // Upright: the surface frame is a circle of that radius centred on the axis.
+            Assert.AreEqual(surfaceRadius, slosh.SurfaceFrame.z, 1e-5f);
+            Assert.AreEqual(surfaceRadius, slosh.SurfaceFrame.w, 1e-5f);
+            Assert.AreEqual(0f, slosh.SurfaceCentre.x, 1e-5f);
+        }
+
         private (LiquidSlosh, ScriptedTankMotion) CreateCup(Vector3 position, float fill)
         {
-            var profile = ScriptableObject.CreateInstance<LatheProfile>();
-            _created.Add(profile);
             var radii = new float[LatheProfile.SampleCount];
             for (int i = 0; i < radii.Length; i++)
             {
                 radii[i] = CupRadius;
             }
 
-            profile.SetShape(radii, CupHeight, 0.003f);
+            return CreateLathe(position, fill, radii, CupHeight);
+        }
+
+        /// <summary>The bottle profile, built the same way as the Bottle asset.</summary>
+        private static float[] BottleRadii()
+        {
+            var radii = new float[LatheProfile.SampleCount];
+            for (int i = 0; i < radii.Length; i++)
+            {
+                float t = i / (float)(radii.Length - 1);
+                float s = Mathf.Clamp01((t - 0.6f) / 0.25f);
+                radii[i] = 0.012f + (0.04f - 0.012f) * 0.5f * (1f + Mathf.Cos(Mathf.PI * s));
+            }
+
+            return radii;
+        }
+
+        private (LiquidSlosh, ScriptedTankMotion) CreateLathe(Vector3 position, float fill, float[] radii, float height)
+        {
+            var profile = ScriptableObject.CreateInstance<LatheProfile>();
+            _created.Add(profile);
+            profile.SetShape(radii, height, 0.003f);
 
             // Built inactive so the configuration is complete before Awake/OnEnable run.
             var cup = new GameObject("TestCup");

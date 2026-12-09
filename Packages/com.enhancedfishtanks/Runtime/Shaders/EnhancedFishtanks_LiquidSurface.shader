@@ -19,6 +19,8 @@ Shader "EnhancedFishtanks/LiquidSurface"
         [HideInInspector] _EvenModes ("Slosh Even Modes", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LiquidBottom ("Liquid Bottom", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Ripple ("Ripples", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _FoamParams ("Foam Parameters", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _FoamColor ("Foam Colour", Color) = (0.95, 0.98, 1, 0.85)
         [HideInInspector] _LatheProfile0 ("Lathe Profile 0", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile1 ("Lathe Profile 1", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile2 ("Lathe Profile 2", Vector) = (0, 0, 0, 0)
@@ -125,6 +127,11 @@ Shader "EnhancedFishtanks/LiquidSurface"
                 half3 color = lerp(LitWaterColor(normalWS), _SurfaceColor.rgb, surfaceMix) +
                               highlight * mainLight.color;
                 half alpha = saturate(max(bodyAlpha, surfaceMix) + highlight);
+
+                // 6. Foam floating on the surface: a band at the walls and, when heavy, patches (a soda's head).
+                half foam = FoamCoverage(ToContainerPoint(hitWS)) * _FoamColor.a;
+                color = lerp(color, LitFoamColor(normalWS), foam);
+                alpha = max(alpha, foam);
                 return half4(color, alpha);
             }
             ENDHLSL

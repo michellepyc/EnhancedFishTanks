@@ -17,6 +17,7 @@ namespace EnhancedFishtanks.Tests
         private static readonly int SurfaceNormalId = Shader.PropertyToID("_SurfaceNormal");
         private static readonly int BoxHalfExtentsId = Shader.PropertyToID("_BoxHalfExtents");
         private static readonly int RippleId = Shader.PropertyToID("_Ripple");
+        private static readonly int FoamParamsId = Shader.PropertyToID("_FoamParams");
 
         private readonly System.Collections.Generic.List<Object> _created = new System.Collections.Generic.List<Object>();
 
@@ -150,6 +151,65 @@ namespace EnhancedFishtanks.Tests
                 Assert.That(shaken.x, Is.GreaterThan(3f * rest.x), "ripples did not grow with shaking");
                 Assert.That(shakenHoney.z, Is.LessThan(0.15f * shaken.z), "honey should smooth the short ripples");
                 Assert.That(shaken.w, Is.GreaterThan(rest.w), "the ripple clock did not advance");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCapture;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Foam_SettlesAtRestFoam_RisesWithShaking_AndBurstsOnLanding()
+        {
+            float previousCapture = Time.captureDeltaTime;
+            Time.captureDeltaTime = 1f / 60f;
+            try
+            {
+                LiquidPreset soda = ScriptableObject.CreateInstance<LiquidPreset>();
+                _created.Add(soda);
+                SetPrivate(soda, "_restFoam", 0.4f);
+                SetPrivate(soda, "_foamLifetime", 0.5f);
+                SetPrivate(soda, "_foamHeadThickness", 0.01f);
+
+                LiquidRenderer renderer = CreateTank(Vector3.zero, Quaternion.identity, 0.8f, preset: soda);
+                for (int frame = 0; frame < 60; frame++)
+                {
+                    yield return null;
+                }
+
+                // At rest the foam settles on the preset's resting foam, and the uniform carries it.
+                Vector4 rest = renderer.BodyMaterial.GetVector(FoamParamsId);
+                Assert.AreEqual(0.4f, renderer.FoamAmount, 0.01f);
+                Assert.AreEqual(renderer.FoamAmount, rest.x, 1e-6f);
+                Assert.AreEqual(LiquidEffectsMath.FoamBandWidth(rest.x, 0.25f), rest.y, 1e-6f);
+                Assert.AreEqual(LiquidEffectsMath.MeniscusWidth + 0.01f * rest.x, rest.z, 1e-6f);
+                Assert.AreEqual(rest, renderer.SurfaceMaterial.GetVector(FoamParamsId));
+
+                // Pull the tank down at 2g for 0.1 s, then stop: the liquid lifts off, lands and splashes foam.
+                Transform tank = renderer.transform.parent;
+                float peak = 0f;
+                for (int frame = 1; frame <= 6; frame++)
+                {
+                    float t = frame / 60f;
+                    tank.position = new Vector3(0f, -SloshMath.Gravity * t * t, 0f);
+                    yield return null;
+                }
+
+                for (int frame = 0; frame < 20; frame++)
+                {
+                    yield return null;
+                    peak = Mathf.Max(peak, renderer.FoamAmount);
+                }
+
+                Assert.That(peak, Is.GreaterThan(0.7f), $"no foam burst on landing (peak {peak:F2})");
+
+                // And it dies back down to the resting foam over the lifetime.
+                for (int frame = 0; frame < 180; frame++)
+                {
+                    yield return null;
+                }
+
+                Assert.AreEqual(0.4f, renderer.FoamAmount, 0.03f);
             }
             finally
             {

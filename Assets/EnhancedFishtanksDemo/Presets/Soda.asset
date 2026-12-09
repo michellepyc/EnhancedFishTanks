@@ -16,3 +16,8 @@ MonoBehaviour:
   _waterColor: {r: 0.38, g: 0.17, b: 0.05, a: 0.95}
   _surfaceColor: {r: 0.85, g: 0.7, b: 0.55, a: 0.6}
   _absorption: 6
+  _rippleStrength: 1
+  _foamColor: {r: 0.93, g: 0.86, b: 0.74, a: 0.95}
+  _restFoam: 0.6
+  _foamLifetime: 4
+  _foamHeadThickness: 0.01

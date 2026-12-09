@@ -3,8 +3,8 @@ using UnityEngine;
 namespace EnhancedFishtanks
 {
     /// <summary>
-    /// Pure math for the liquid's cosmetic surface effects: how agitated the tank is on a 0–1 scale, and the small
-    /// wind-ripple-like waves drawn on top of the sloshing surface.
+    /// Pure math for the liquid's cosmetic surface effects: how agitated the tank is on a 0–1 scale, the small
+    /// wind-ripple-like waves drawn on top of the sloshing surface, and how much foam the liquid carries.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -19,6 +19,12 @@ namespace EnhancedFishtanks
     /// surface's normal tilts by only a few degrees (visible as moving glints, sub-millimetre in height). Viscosity
     /// damps a wave of wavenumber k at the rate 2νk² (Lamb, Hydrodynamics, §348); comparing that with ω gives a
     /// factor ω / (ω + 2νk²): about 1 for water, much smaller for honey.
+    /// </para>
+    /// <para>
+    /// Foam: an amount from 0 to 1. A liquid keeps its preset's resting foam (a soda's head, water's thin meniscus
+    /// line); shaking whips up more once agitation passes a threshold, and a landing after lift-off adds a burst
+    /// that grows with the impact speed. The renderer smooths the amount with a fast attack and the preset's
+    /// foam lifetime as release.
     /// </para>
     /// </remarks>
     public static class LiquidEffectsMath
@@ -35,6 +41,18 @@ namespace EnhancedFishtanks
         /// <summary>Ripple level at rest (fraction of full strength): a faint shimmer, so a still surface is not dead.</summary>
         public const float IdleRippleLevel = 0.1f;
 
+        /// <summary>Agitation level below which shaking adds no foam (gentle handling only ripples the surface).</summary>
+        public const float FoamAgitationThreshold = 0.15f;
+
+        /// <summary>Landing speed (m/s) whose splash adds a full foam burst.</summary>
+        public const float FullFoamLandingSpeed = 1.5f;
+
+        /// <summary>Width (m) of the foam band at the walls with no foam: the meniscus line.</summary>
+        public const float MeniscusWidth = 0.0015f;
+
+        /// <summary>Extra width (m) of the foam band at the walls per unit of foam amount.</summary>
+        public const float FoamBandWidthPerAmount = 0.02f;
+
         /// <summary>
         /// Agitation on a 0–1 scale: 1 − exp(−a/g), with a the tank's agitation (m/s², see
         /// <see cref="ITankMotionSource.Agitation"/>). 0 at rest, about 0.63 at one g of shaking, saturating
@@ -43,6 +61,34 @@ namespace EnhancedFishtanks
         public static float AgitationLevel(float agitation)
         {
             return 1f - Mathf.Exp(-Mathf.Max(agitation, 0f) / SloshMath.Gravity);
+        }
+
+        /// <summary>
+        /// Foam amount the liquid tends towards (0–1): the resting foam plus what shaking whips up above
+        /// <see cref="FoamAgitationThreshold"/> (linear up to a full amount at agitation level 1).
+        /// </summary>
+        /// <param name="restFoam">The preset's resting foam (0–1).</param>
+        /// <param name="agitationLevel">See <see cref="AgitationLevel"/> (0–1).</param>
+        public static float FoamTarget(float restFoam, float agitationLevel)
+        {
+            float whipped = Mathf.Max(agitationLevel - FoamAgitationThreshold, 0f) / (1f - FoamAgitationThreshold);
+            return Mathf.Clamp01(Mathf.Clamp01(restFoam) + whipped);
+        }
+
+        /// <summary>Foam burst (0–1) from liquid landing at <paramref name="impactSpeed"/> (m/s): v / 1.5 m/s, clamped.</summary>
+        public static float LandingFoam(float impactSpeed)
+        {
+            return Mathf.Clamp01(impactSpeed / FullFoamLandingSpeed);
+        }
+
+        /// <summary>
+        /// Width (m) of the foam band along the walls: the meniscus line plus 2 cm per unit of foam, at most a third
+        /// of the container's half width so foam never covers a small cup completely by this band alone.
+        /// </summary>
+        public static float FoamBandWidth(float amount, float halfWidth)
+        {
+            float width = MeniscusWidth + FoamBandWidthPerAmount * Mathf.Clamp01(amount);
+            return Mathf.Min(width, Mathf.Max(halfWidth, 0f) / 3f);
         }
 
         /// <summary>Wavelength (m) of ripple <paramref name="index"/>: 2.6, 1.7 and 1.1 cm.</summary>

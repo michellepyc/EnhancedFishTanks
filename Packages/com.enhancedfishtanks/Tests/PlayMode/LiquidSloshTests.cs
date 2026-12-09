@@ -325,6 +325,8 @@ namespace EnhancedFishtanks.Tests
                 (LiquidSlosh slosh, ScriptedTankMotion motion) =
                     CreateTank(Vector3.zero, SloshMath.WaterKinematicViscosity);
                 motion.enabled = false;
+                float landingSpeed = 0f;
+                slosh.Landed += (liquid, speed) => landingSpeed = speed;
                 for (int frame = 0; frame < 5; frame++)
                 {
                     yield return null;
@@ -362,6 +364,7 @@ namespace EnhancedFishtanks.Tests
                 }
 
                 Assert.AreEqual(0f, slosh.LiftGap, "liquid never landed");
+                Assert.That(landingSpeed, Is.GreaterThan(0.5f), "the Landed event did not report the impact");
                 Assert.That(lowestCentreMode, Is.LessThan(-0.001f), $"landing made no splash ({lowestCentreMode:F5} m)");
             }
             finally

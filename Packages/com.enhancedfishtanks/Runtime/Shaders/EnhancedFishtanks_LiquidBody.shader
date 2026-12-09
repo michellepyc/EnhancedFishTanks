@@ -17,6 +17,8 @@ Shader "EnhancedFishtanks/LiquidBody"
         [HideInInspector] _EvenModes ("Slosh Even Modes", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LiquidBottom ("Liquid Bottom", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Ripple ("Ripples", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _FoamParams ("Foam Parameters", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _FoamColor ("Foam Colour", Color) = (0.95, 0.98, 1, 0.85)
         [HideInInspector] _LatheProfile0 ("Lathe Profile 0", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile1 ("Lathe Profile 1", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile2 ("Lathe Profile 2", Vector) = (0, 0, 0, 0)
@@ -70,6 +72,9 @@ Shader "EnhancedFishtanks/LiquidBody"
                 float3 rayWS = toFragment / max(fragmentDistance, 1e-6);
                 float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
                 float3 normalWS = normalize(input.normalWS);
+                // Foam just below the surface on this wall (the meniscus line and any foam head), before any jump to
+                // the underside of floating liquid.
+                half wallFoam = WallFoam(fragmentWS) * _FoamColor.a;
 
                 // 2. Liquid floating off the floor: a wall point below its underside is in the air gap. The ray may
                 //    still enter the liquid through the underside further on; start there, lit as a downward face.
@@ -92,6 +97,7 @@ Shader "EnhancedFishtanks/LiquidBody"
                         }
 
                         normalWS = float3(0.0, -1.0, 0.0);
+                        wallFoam = 0.0;
                     }
                 }
 
@@ -109,6 +115,10 @@ Shader "EnhancedFishtanks/LiquidBody"
                 half alpha = LiquidOpacity(thickness) * _WaterColor.a;
                 half fresnel = FresnelWeight(normalWS, -rayWS);
                 half3 color = lerp(LitWaterColor(normalWS), _SurfaceColor.rgb, 0.5 * fresnel);
+
+                // 5. The meniscus line and foam head at the top of the wall.
+                color = lerp(color, LitFoamColor(normalWS), wallFoam);
+                alpha = max(alpha, wallFoam);
                 return half4(color, saturate(alpha));
             }
             ENDHLSL

@@ -42,6 +42,15 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int EvenModesId = Shader.PropertyToID("_EvenModes");
         private static readonly int LiquidBottomId = Shader.PropertyToID("_LiquidBottom");
         private static readonly int RippleId = Shader.PropertyToID("_Ripple");
+        private static readonly int FoamColorId = Shader.PropertyToID("_FoamColor");
+        private static readonly int FoamParamsId = Shader.PropertyToID("_FoamParams");
+
+        // Foam whipped up by shaking appears within about this time (s); it dies down over the preset's lifetime.
+        private const float FoamAttackTime = 0.05f;
+
+        // Without a preset: no resting foam, water-like lifetime and head.
+        private const float DefaultFoamLifetime = 1.2f;
+        private const float DefaultFoamHeadThickness = 0.002f;
 
         // The ripple clock wraps after this many seconds, so sin(k·x − ω·t) keeps its precision in single floats.
         private const float RippleClockPeriod = 600f;
@@ -66,6 +75,10 @@ namespace EnhancedFishtanks.Liquid
         private Material _surfaceMaterial;
         private Material _bodyMaterial;
         private bool _hasLoggedInvalidValue;
+
+        // Cosmetic foam: the smoothed amount (0–1) and the decaying burst left by the last landings.
+        private float _foam;
+        private float _foamBurst;
 
         // The preset (and its edit revision) last copied into the materials, to re-apply only on change.
         private LiquidPreset _appliedPreset;
@@ -135,6 +148,13 @@ namespace EnhancedFishtanks.Liquid
 
             ApplyLook(_surfaceMaterial, water, surface, absorption);
             ApplyLook(_bodyMaterial, water, surface, absorption);
+
+            Color foam = preset.FoamColor;
+            if (IsFinite(foam))
+            {
+                _surfaceMaterial.SetColor(FoamColorId, foam);
+                _bodyMaterial.SetColor(FoamColorId, foam);
+            }
         }
 
         private static void ApplyLook(Material material, Color water, Color surface, float absorption)
@@ -147,6 +167,30 @@ namespace EnhancedFishtanks.Liquid
         private static bool IsFinite(Color c)
         {
             return float.IsFinite(c.r) && float.IsFinite(c.g) && float.IsFinite(c.b) && float.IsFinite(c.a);
+        }
+
+        /// <summary>Current foam amount (0–1) sent to the shaders.</summary>
+        public float FoamAmount => _foam;
+
+        private void OnEnable()
+        {
+            if (_slosh != null)
+            {
+                _slosh.Landed += HandleLanded;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (_slosh != null)
+            {
+                _slosh.Landed -= HandleLanded;
+            }
+        }
+
+        private void HandleLanded(LiquidSlosh slosh, float impactSpeed)
+        {
+            _foamBurst = Mathf.Clamp01(_foamBurst + LiquidEffectsMath.LandingFoam(impactSpeed));
         }
 
         private void OnDestroy()
@@ -260,6 +304,10 @@ namespace EnhancedFishtanks.Liquid
             Vector4 ripple = RippleUniform();
             _surfaceMaterial.SetVector(RippleId, ripple);
             _bodyMaterial.SetVector(RippleId, ripple);
+
+            Vector4 foamParams = FoamUniform(ripple.w);
+            _surfaceMaterial.SetVector(FoamParamsId, foamParams);
+            _bodyMaterial.SetVector(FoamParamsId, foamParams);
         }
 
         /// <summary>
@@ -283,6 +331,43 @@ namespace EnhancedFishtanks.Liquid
             }
 
             return new Vector4(amplitudes.x, amplitudes.y, amplitudes.z, Mathf.Repeat(Time.time, RippleClockPeriod));
+        }
+
+        /// <summary>
+        /// Advances the foam amount and returns the foam uniform: x = amount (0–1), y = width of the foam band at the
+        /// walls (m), z = thickness of the foam head and meniscus seen through the glass (m), w = the noise clock.
+        /// </summary>
+        /// <remarks>
+        /// The amount tends to <see cref="LiquidEffectsMath.FoamTarget"/> plus any landing burst, rising within
+        /// <see cref="FoamAttackTime"/> and falling over the preset's foam lifetime; the burst itself fades over the
+        /// same lifetime. Paused frames (zero time step) leave it unchanged.
+        /// </remarks>
+        private Vector4 FoamUniform(float clock)
+        {
+            LiquidPreset preset = _slosh != null ? _slosh.Preset : null;
+            float restFoam = preset != null ? preset.RestFoam : 0f;
+            float lifetime = preset != null ? preset.FoamLifetime : DefaultFoamLifetime;
+            float headThickness = preset != null ? preset.FoamHeadThickness : DefaultFoamHeadThickness;
+
+            float deltaTime = Time.deltaTime;
+            if (deltaTime > 0f)
+            {
+                float level = _motion != null ? LiquidEffectsMath.AgitationLevel(_motion.Agitation) : 0f;
+                _foamBurst *= Mathf.Exp(-deltaTime / lifetime);
+                float target = Mathf.Clamp01(LiquidEffectsMath.FoamTarget(restFoam, level) + _foamBurst);
+                _foam = MotionMath.Envelope(_foam, target, deltaTime, FoamAttackTime, lifetime);
+            }
+
+            if (!float.IsFinite(_foam) || !float.IsFinite(_foamBurst))
+            {
+                _foam = 0f;
+                _foamBurst = 0f;
+            }
+
+            float halfWidth = _lathe != null ? _lathe.MaxRadius : Mathf.Min(_box.HalfExtents.x, _box.HalfExtents.z);
+            float bandWidth = LiquidEffectsMath.FoamBandWidth(_foam, halfWidth);
+            float head = LiquidEffectsMath.MeniscusWidth + headThickness * _foam;
+            return new Vector4(_foam, bandWidth, head, clock);
         }
 
         /// <summary>Container type and, for a lathe, its height and packed radius profile.</summary>

@@ -288,6 +288,12 @@ namespace EnhancedFishtanks.Liquid
         /// <inheritdoc />
         public event Action<IWaterSurface> SurfaceUpdated;
 
+        /// <summary>
+        /// Raised when liquid that had lifted off the floor lands again, with the impact speed (m/s, relative to the
+        /// container). Cosmetic effects (foam, bubbles) use it for a splash burst.
+        /// </summary>
+        public event Action<LiquidSlosh, float> Landed;
+
         /// <inheritdoc />
         public float SignedDepth(Vector3 worldPosition)
         {
@@ -738,6 +744,7 @@ namespace EnhancedFishtanks.Liquid
             float impactSpeed = SloshMath.StepLiftOff(ref _lift, upward, (float)_maxGap, deltaTime);
             if (impactSpeed > 0f)
             {
+                Landed?.Invoke(this, impactSpeed);
                 float rate = SloshMath.LandingSplashRate(_landingSplash, impactSpeed);
                 if (_lathe != null)
                 {

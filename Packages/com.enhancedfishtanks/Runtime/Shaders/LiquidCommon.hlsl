@@ -31,8 +31,10 @@ CBUFFER_START(UnityPerMaterial)
     float4 _EvenModes;          // symmetric modes (m): box (X m=2, X m=4, Z m=2, Z m=4); lathe (axisymmetric 1, 2, -, -)
     float4 _LiquidBottom;       // xyz: a point on the level underside of liquid floating off the floor; w: 1 while it floats
     float4 _Ripple;             // xyz: amplitudes (m) of the three cosmetic ripples; w: ripple clock (s)
+    float4 _FoamParams;         // x: foam amount 0-1; y: foam band width at the walls (m); z: head/meniscus thickness (m); w: clock (s)
     half4 _WaterColor;          // rgb: body colour; a: maximum opacity
     half4 _SurfaceColor;        // rgb: surface tint; a: strength of the surface tint
+    half4 _FoamColor;           // rgb: foam colour; a: foam opacity
     float _Absorption;          // σ, absorption coefficient (1/m)
     float _FresnelPower;        // exponent of the Schlick-style fresnel term
     float4 _LatheProfile0;      // lathe inner radii (m) at 16 equally spaced heights, floor to top: samples 0-3
@@ -405,6 +407,90 @@ float DistanceToSurfaceFromBelow(float3 originWS, float3 directionWS)
     }
 
     return max(0.0, RefineSurfaceHit(originWS, directionWS, -height / rate));
+}
+
+// Horizontal distance (m) from a container-space point to the nearest side wall: positive inside.
+// Box: min(hₓ − |x|, h_z − |z|); lathe: R(y) − r.
+float HorizontalWallDistance(float3 pointCS)
+{
+    float distance;
+    if (IsLathe())
+    {
+        distance = LatheRadiusAt(pointCS.y) - length(pointCS.xz);
+    }
+    else
+    {
+        distance = min(_BoxHalfExtents.x - abs(pointCS.x), _BoxHalfExtents.z - abs(pointCS.z));
+    }
+
+    return distance;
+}
+
+// Hash of a 2D lattice point to [0, 1) (a common sine-fract hash; ample for cosmetic noise).
+float LiquidHash(float2 cell)
+{
+    return frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
+}
+
+// Smooth value noise in [0, 1): hashed lattice values blended with a smoothstep curve.
+float LiquidValueNoise(float2 p)
+{
+    float2 cell = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = LiquidHash(cell);
+    float b = LiquidHash(cell + float2(1.0, 0.0));
+    float c = LiquidHash(cell + float2(0.0, 1.0));
+    float d = LiquidHash(cell + float2(1.0, 1.0));
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+// Two octaves of drifting noise for foam, about 4 mm cells, slowly moving with the foam clock. The second octave is
+// rotated (by about 37°) so the two lattices do not line up into square blobs.
+float FoamNoise(float2 p)
+{
+    float2 drift = _FoamParams.w * float2(0.011, 0.007);
+    float2 q = (p + drift) * 240.0;
+    float2 rotated = float2(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
+    return 0.6 * LiquidValueNoise(q) + 0.4 * LiquidValueNoise(rotated * 2.3 + 17.0);
+}
+
+// Foam coverage (0-1) on the free surface at a container-space point: a band along the walls whose width grows
+// with the foam amount, broken up by noise, plus patches gathered into drifting rafts over the open surface once the
+// amount is high (a soda's head, or water whipped up by hard shaking).
+half FoamCoverage(float3 pointCS)
+{
+    float amount = saturate(_FoamParams.x);
+    float noise = FoamNoise(pointCS.xz);
+    float band = 1.0 - smoothstep(0.0, max(_FoamParams.y, 1e-4), HorizontalWallDistance(pointCS));
+    float bandFoam = band * saturate(0.35 + noise);
+    float patchThreshold = 1.0 - 0.55 * amount;
+    float patches = smoothstep(patchThreshold, patchThreshold + 0.15, noise) * saturate(2.0 * amount - 0.4);
+    // Gather the patches into rafts a few centimetres across (low-frequency mask), so heavy foam clusters and drifts
+    // instead of covering a big tank evenly; more foam lets the rafts grow and merge.
+    float rafts = LiquidValueNoise((pointCS.xz + _FoamParams.w * float2(0.004, -0.003)) * 14.0 + 5.0);
+    patches *= smoothstep(0.55 - 0.35 * amount, 0.8 - 0.35 * amount, rafts);
+    return (half)(saturate(max(bandFoam, patches)) * saturate(3.0 * amount + 0.15));
+}
+
+// Foam seen through the glass just below the surface (0-1) at a world point on the liquid's wall: a thin bright
+// meniscus line that thickens into a foam head with the foam amount. Noisy along the wall.
+half WallFoam(float3 positionWS)
+{
+    float depth = -HeightAboveSurface(positionWS);
+    float thickness = max(_FoamParams.z, 1e-4);
+    float3 pointCS = ToContainerPoint(positionWS);
+    float noise = FoamNoise(pointCS.xz + pointCS.y);
+    float band = 1.0 - smoothstep(0.5 * thickness, thickness * (1.0 + 0.6 * noise), depth);
+    return (half)(band * (depth >= 0.0 ? 1.0 : 0.0) * saturate(0.45 + 0.55 * saturate(2.0 * _FoamParams.x + 0.2)));
+}
+
+// Foam colour lit by the main light (foam is a rough, bright diffuser).
+half3 LitFoamColor(float3 normalWS)
+{
+    Light mainLight = GetMainLight();
+    half lambert = saturate(dot(normalWS, mainLight.direction));
+    return _FoamColor.rgb * lerp(half3(1.0, 1.0, 1.0), mainLight.color, 0.5) * (0.7 + 0.3 * lambert);
 }
 
 // Distance along a downward ray from a point in the floating liquid to its underside, or LIQUID_NO_HIT if the

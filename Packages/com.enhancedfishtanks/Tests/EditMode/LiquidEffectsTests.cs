@@ -72,5 +72,34 @@ namespace EnhancedFishtanks.Tests
 
             Assert.AreEqual(Vector3.zero, LiquidEffectsMath.RippleAmplitudes(0f, 1f, SloshMath.WaterKinematicViscosity));
         }
+
+        [Test]
+        public void FoamTarget_KeepsRestFoam_AddsWhippedFoamOnlyAboveTheThreshold_AndClamps()
+        {
+            Assert.AreEqual(0.6f, LiquidEffectsMath.FoamTarget(0.6f, 0f), 1e-6f);
+            Assert.AreEqual(0.04f, LiquidEffectsMath.FoamTarget(0.04f, LiquidEffectsMath.FoamAgitationThreshold), 1e-6f,
+                "gentle handling must not whip up foam");
+            Assert.AreEqual(1f, LiquidEffectsMath.FoamTarget(0f, 1f), 1e-6f);
+            Assert.AreEqual(1f, LiquidEffectsMath.FoamTarget(0.6f, 0.9f), 1e-6f, "clamped to 1");
+            Assert.That(LiquidEffectsMath.FoamTarget(0f, 0.5f), Is.GreaterThan(LiquidEffectsMath.FoamTarget(0f, 0.3f)));
+        }
+
+        [Test]
+        public void LandingFoam_GrowsWithImpactSpeed_AndSaturates()
+        {
+            Assert.AreEqual(0f, LiquidEffectsMath.LandingFoam(0f));
+            Assert.AreEqual(0.5f, LiquidEffectsMath.LandingFoam(0.5f * LiquidEffectsMath.FullFoamLandingSpeed), 1e-6f);
+            Assert.AreEqual(1f, LiquidEffectsMath.LandingFoam(10f));
+        }
+
+        [Test]
+        public void FoamBandWidth_IsTheMeniscusAtRest_GrowsWithFoam_AndFitsSmallCups()
+        {
+            Assert.AreEqual(LiquidEffectsMath.MeniscusWidth, LiquidEffectsMath.FoamBandWidth(0f, 0.5f), 1e-7f);
+            Assert.AreEqual(LiquidEffectsMath.MeniscusWidth + LiquidEffectsMath.FoamBandWidthPerAmount,
+                LiquidEffectsMath.FoamBandWidth(1f, 0.5f), 1e-7f);
+            // A 4 cm cup: never more than a third of the radius.
+            Assert.AreEqual(0.04f / 3f, LiquidEffectsMath.FoamBandWidth(1f, 0.04f), 1e-7f);
+        }
     }
 }

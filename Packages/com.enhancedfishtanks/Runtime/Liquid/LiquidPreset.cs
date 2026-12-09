@@ -39,6 +39,23 @@ namespace EnhancedFishtanks.Liquid
         [Range(0f, 1f)]
         private float _rippleStrength = 1f;
 
+        [Tooltip("Foam colour (rgb) and opacity (a).")]
+        [SerializeField]
+        private Color _foamColor = new Color(0.95f, 0.98f, 1f, 0.85f);
+
+        [Tooltip("Foam the liquid keeps at rest (0–1): a soda's head; a little gives water a visible meniscus line.")]
+        [SerializeField]
+        [Range(0f, 1f)]
+        private float _restFoam = 0.04f;
+
+        [Tooltip("How long foam takes to die down after shaking or a splash (s): the release time constant.")]
+        [SerializeField]
+        private float _foamLifetime = 1.2f;
+
+        [Tooltip("Thickness (m) of the foam head seen through the glass at full foam (soda ≈ 0.01).")]
+        [SerializeField]
+        private float _foamHeadThickness = 0.002f;
+
         /// <summary>Kinematic viscosity ν (m²/s).</summary>
         public float KinematicViscosity => _kinematicViscosity;
 
@@ -53,6 +70,18 @@ namespace EnhancedFishtanks.Liquid
 
         /// <summary>Strength of the cosmetic surface ripples (0–1); see <see cref="LiquidEffectsMath"/>.</summary>
         public float RippleStrength => _rippleStrength;
+
+        /// <summary>Foam colour (rgb) and opacity (a).</summary>
+        public Color FoamColor => _foamColor;
+
+        /// <summary>Foam kept at rest (0–1).</summary>
+        public float RestFoam => _restFoam;
+
+        /// <summary>Release time constant of the foam amount (s).</summary>
+        public float FoamLifetime => _foamLifetime;
+
+        /// <summary>Foam head thickness at full foam (m).</summary>
+        public float FoamHeadThickness => _foamHeadThickness;
 
         /// <summary>
         /// Increases every time the preset is edited in the Inspector, so renderers using it can re-apply the new
@@ -72,6 +101,13 @@ namespace EnhancedFishtanks.Liquid
             _absorption = Mathf.Clamp(_absorption, 0f, 50f);
             // A fraction of full ripple strength.
             _rippleStrength = Mathf.Clamp01(_rippleStrength);
+            _foamColor = Clamp01(_foamColor);
+            // Fractions of full foam.
+            _restFoam = Mathf.Clamp01(_restFoam);
+            // Below 0.05 s foam would flicker off between frames; a minute is longer than any shot.
+            _foamLifetime = Mathf.Clamp(_foamLifetime, 0.05f, 60f);
+            // A head of more than 5 cm would swallow a whole cup.
+            _foamHeadThickness = Mathf.Clamp(_foamHeadThickness, 0f, 0.05f);
             Revision++;
         }
 

@@ -15,6 +15,7 @@ Shader "EnhancedFishtanks/LiquidBody"
         [HideInInspector] _ModesX ("Slosh Modes X", Vector) = (0, 0, 0, 0)
         [HideInInspector] _ModesZ ("Slosh Modes Z", Vector) = (0, 0, 0, 0)
         [HideInInspector] _EvenModes ("Slosh Even Modes", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LiquidBottom ("Liquid Bottom", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile0 ("Lathe Profile 0", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile1 ("Lathe Profile 1", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile2 ("Lathe Profile 2", Vector) = (0, 0, 0, 0)
@@ -67,18 +68,44 @@ Shader "EnhancedFishtanks/LiquidBody"
                 float fragmentDistance = length(toFragment);
                 float3 rayWS = toFragment / max(fragmentDistance, 1e-6);
                 float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                float3 normalWS = normalize(input.normalWS);
 
-                // 2. Length of liquid behind this point along the view ray: the shortest of
+                // 2. Liquid floating off the floor: a wall point below its underside is in the air gap. The ray may
+                //    still enter the liquid through the underside further on; start there, lit as a downward face.
+                if (LiquidIsFloating())
+                {
+                    float gapDepth = -HeightAboveBottom(fragmentWS);
+                    if (gapDepth > 0.0)
+                    {
+                        if (rayWS.y <= 1e-5)
+                        {
+                            discard; // the ray never rises to the liquid
+                        }
+
+                        float entryDistance = gapDepth / rayWS.y;
+                        fragmentWS += rayWS * entryDistance;
+                        fragmentDistance += entryDistance;
+                        if (!ContainerContains(ToContainerPoint(fragmentWS)) || HeightAboveSurface(fragmentWS) > 0.0)
+                        {
+                            discard; // it leaves the container, or passes above the liquid, first
+                        }
+
+                        normalWS = float3(0.0, -1.0, 0.0);
+                    }
+                }
+
+                // 3. Length of liquid behind this point along the view ray: the shortest of
                 //    - the distance to the far wall (the ray leaves the container),
                 //    - the distance to the nearest opaque object (fish, decorations, the room behind),
-                //    - the distance up to the surface, if the ray rises through it.
+                //    - the distance up to the surface, if the ray rises through it,
+                //    - the distance down to the underside of floating liquid, if the ray descends through it.
                 float thickness = ContainerExitDistance(ToContainerPoint(fragmentWS), ToContainerDirection(rayWS));
                 thickness = min(thickness, SceneDistanceAlongRay(screenUV, rayWS) - fragmentDistance);
                 thickness = min(thickness, DistanceToSurfaceFromBelow(fragmentWS, rayWS));
+                thickness = min(thickness, DistanceToBottomFromAbove(fragmentWS, rayWS));
 
-                // 3. Beer–Lambert opacity, lit colour and a fresnel rim towards the surface tint.
+                // 4. Beer–Lambert opacity, lit colour and a fresnel rim towards the surface tint.
                 half alpha = LiquidOpacity(thickness) * _WaterColor.a;
-                float3 normalWS = normalize(input.normalWS);
                 half fresnel = FresnelWeight(normalWS, -rayWS);
                 half3 color = lerp(LitWaterColor(normalWS), _SurfaceColor.rgb, 0.5 * fresnel);
                 return half4(color, saturate(alpha));

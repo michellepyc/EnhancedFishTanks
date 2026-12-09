@@ -29,6 +29,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _ModesX;             // amplitudes (m) of the sloshing modes m = 1, 3, 5, 7 along the container's X axis
     float4 _ModesZ;             // amplitudes (m) of the sloshing modes n = 1, 3, 5, 7 along the container's Z axis
     float4 _EvenModes;          // symmetric modes (m): box (X m=2, X m=4, Z m=2, Z m=4); lathe (axisymmetric 1, 2, -, -)
+    float4 _LiquidBottom;       // xyz: a point on the level underside of liquid floating off the floor; w: 1 while it floats
     half4 _WaterColor;          // rgb: body colour; a: maximum opacity
     half4 _SurfaceColor;        // rgb: surface tint; a: strength of the surface tint
     float _Absorption;          // σ, absorption coefficient (1/m)
@@ -43,6 +44,19 @@ CBUFFER_END
 
 // Stand-in for "no intersection" in min() chains: far beyond any tank.
 #define LIQUID_NO_HIT 1.0e6
+
+// True while the liquid floats off the container floor (thrown up when the container is pulled down faster than
+// gravity). Its underside is then the level plane through _LiquidBottom; otherwise the floor bounds it.
+bool LiquidIsFloating()
+{
+    return _LiquidBottom.w > 0.5;
+}
+
+// Height (m) of a world point above the floating liquid's level underside: positive inside the liquid.
+float HeightAboveBottom(float3 positionWS)
+{
+    return positionWS.y - _LiquidBottom.y;
+}
 
 struct LiquidAttributes
 {
@@ -358,6 +372,19 @@ float DistanceToSurfaceFromBelow(float3 originWS, float3 directionWS)
     }
 
     return max(0.0, RefineSurfaceHit(originWS, directionWS, -height / rate));
+}
+
+// Distance along a downward ray from a point in the floating liquid to its underside, or LIQUID_NO_HIT if the
+// liquid rests on the floor or the ray does not descend.
+float DistanceToBottomFromAbove(float3 originWS, float3 directionWS)
+{
+    float distance = LIQUID_NO_HIT;
+    if (LiquidIsFloating() && directionWS.y < -1e-5)
+    {
+        distance = max(0.0, HeightAboveBottom(originWS) / -directionWS.y);
+    }
+
+    return distance;
 }
 
 // Distance from the camera, along the unit view ray through this pixel, to the nearest opaque surface.

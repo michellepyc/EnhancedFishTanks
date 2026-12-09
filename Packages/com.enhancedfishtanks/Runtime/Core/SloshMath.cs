@@ -22,6 +22,19 @@ namespace EnhancedFishtanks
     }
 
     /// <summary>
+    /// Liquid that has lifted off the container floor: the height of the air gap under it and how fast that gap is
+    /// changing, both relative to the container and along world up.
+    /// </summary>
+    public struct LiftOffState
+    {
+        /// <summary>Height of the air gap between the container's lowest point and the liquid (m, ≥ 0).</summary>
+        public float Gap;
+
+        /// <summary>Rate of change of the gap (m/s): positive while the liquid rises away from the floor.</summary>
+        public float Velocity;
+    }
+
+    /// <summary>
     /// Pure math for the liquid slosh model: linear sloshing modes of a container, each a damped oscillator driven
     /// by the container's motion.
     /// </summary>
@@ -296,6 +309,119 @@ namespace EnhancedFishtanks
         {
             float sign = modeIndex % 2 == 0 ? 1f : -1f;
             return coupling * upwardAcceleration * sign;
+        }
+
+        /// <summary>
+        /// Forcing (m/s²) of a symmetric mode by the container's vertical acceleration: the "vertical response".
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// PHENOMENOLOGICAL. Linear potential-flow theory has no direct coupling here: in an ideal container a level
+        /// surface stays level when gravity gets stronger or weaker, and vertical motion acts only through the
+        /// parametric term (see <see cref="EffectiveGravity"/>). Liquid in a hand-held container does react at once:
+        /// the meniscus and the boundary layer are dragged along with the walls, and a hand never moves exactly
+        /// vertically. So the edges climb when the container is lifted and drop when it is lowered, and the surface
+        /// then rings at the liquid's own frequency (honey barely moves, water wobbles).
+        /// </para>
+        /// <para>
+        /// F = c·w·ℓ·k·tanh(kh)·a_up. Since ω² = g_eff·k·tanh(kh), a steady upward acceleration holds the mode at
+        /// β = c·w·ℓ·a_up / g_eff: a fraction c of the container's half width ℓ per g, walls up for positive β
+        /// (lifting). The weight w (see <see cref="EvenModeResponseWeight"/>) gives shorter modes less.
+        /// </para>
+        /// </remarks>
+        /// <param name="response">Strength c (dimensionless; 0 = ideal-fluid theory).</param>
+        /// <param name="weight">Per-mode weight w (1 for the lowest symmetric mode).</param>
+        /// <param name="halfWidth">Half the container's width along the axis, ℓ (m).</param>
+        /// <param name="wavenumber">Mode wavenumber k (1/m).</param>
+        /// <param name="depth">Liquid depth h (m).</param>
+        /// <param name="upwardAcceleration">The container's upward acceleration (m/s²).</param>
+        public static float VerticalResponseForcing(float response, float weight, float halfWidth, float wavenumber,
+            float depth, float upwardAcceleration)
+        {
+            return response * weight * halfWidth * wavenumber * Tanh(wavenumber * depth) * upwardAcceleration;
+        }
+
+        /// <summary>
+        /// Weight of box symmetric mode <paramref name="index"/> in the vertical response: (2/m)², the same
+        /// 1/wavenumber² fall-off as the horizontal forcing (1 for m = 2, ¼ for m = 4).
+        /// </summary>
+        public static float EvenModeResponseWeight(int index)
+        {
+            float ratio = 2f / EvenModeNumber(index);
+            return ratio * ratio;
+        }
+
+        /// <summary>
+        /// Weight of axisymmetric cylinder mode <paramref name="index"/> in the vertical response: (λ₁/λₙ)²
+        /// (1 for the first mode, about 0.30 for the second).
+        /// </summary>
+        public static float CylinderAxisymmetricResponseWeight(int index)
+        {
+            float ratio = CylinderAxisymmetricRoot(0) / CylinderAxisymmetricRoot(index);
+            return ratio * ratio;
+        }
+
+        /// <summary>
+        /// Advances liquid that may lift off the container floor by one step and returns the impact speed (m/s) if
+        /// it landed during the step, else 0.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Relative to the container the liquid accelerates by −(g + a_up) along world up. While the container's
+        /// upward acceleration is above −g that is downward and the floor holds the liquid in place. Once the
+        /// container is pulled down faster than gravity (a_up &lt; −g: a quick downward flick, or the top of a
+        /// toss), the liquid floats up off the floor in free flight, and falls back when the container slows down.
+        /// </para>
+        /// <para>
+        /// The liquid is treated as a slug that moves as one, with an inelastic landing (no bounce; the impact goes
+        /// into a splash instead, see <see cref="LandingSplashRate"/>) and an inelastic stop when the gap reaches
+        /// <paramref name="maxGap"/> (the liquid pressed against the top). Semi-implicit Euler, like the modes.
+        /// </para>
+        /// </remarks>
+        /// <param name="state">Gap and its rate; updated in place.</param>
+        /// <param name="upwardAcceleration">The container's upward acceleration a_up (m/s²).</param>
+        /// <param name="maxGap">Largest possible gap: all the air below the liquid (m).</param>
+        /// <param name="deltaTime">Step length (s).</param>
+        public static float StepLiftOff(ref LiftOffState state, float upwardAcceleration, float maxGap, float deltaTime)
+        {
+            float relativeAcceleration = -(Gravity + upwardAcceleration);
+            if (state.Gap <= 0f && relativeAcceleration <= 0f)
+            {
+                // Resting on the floor and pressed onto it.
+                state.Gap = 0f;
+                state.Velocity = 0f;
+                return 0f;
+            }
+
+            state.Velocity += relativeAcceleration * deltaTime;
+            state.Gap += state.Velocity * deltaTime;
+            if (state.Gap <= 0f)
+            {
+                float impactSpeed = Mathf.Max(-state.Velocity, 0f);
+                state.Gap = 0f;
+                state.Velocity = 0f;
+                return impactSpeed;
+            }
+
+            if (state.Gap >= maxGap)
+            {
+                state.Gap = Mathf.Max(maxGap, 0f);
+                state.Velocity = Mathf.Min(state.Velocity, 0f);
+            }
+
+            return 0f;
+        }
+
+        /// <summary>
+        /// Change in rate (m/s) given to the lowest symmetric mode when floating liquid lands at
+        /// <paramref name="impactSpeed"/>: −s·v. Negative, so the centre jumps up and the edges dip, like the jet
+        /// thrown up when a bottle is slammed down.
+        /// </summary>
+        /// <param name="splash">Strength s (dimensionless).</param>
+        /// <param name="impactSpeed">Landing speed relative to the container (m/s, ≥ 0).</param>
+        public static float LandingSplashRate(float splash, float impactSpeed)
+        {
+            return -splash * Mathf.Max(impactSpeed, 0f);
         }
 
         /// <summary>

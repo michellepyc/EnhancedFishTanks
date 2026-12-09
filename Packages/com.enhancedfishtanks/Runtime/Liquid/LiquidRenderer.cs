@@ -40,6 +40,7 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int ModesXId = Shader.PropertyToID("_ModesX");
         private static readonly int ModesZId = Shader.PropertyToID("_ModesZ");
         private static readonly int EvenModesId = Shader.PropertyToID("_EvenModes");
+        private static readonly int LiquidBottomId = Shader.PropertyToID("_LiquidBottom");
         private static readonly int WaterColorId = Shader.PropertyToID("_WaterColor");
         private static readonly int SurfaceColorId = Shader.PropertyToID("_SurfaceColor");
         private static readonly int AbsorptionId = Shader.PropertyToID("_Absorption");
@@ -170,6 +171,8 @@ namespace EnhancedFishtanks.Liquid
             Vector4 modesX = Vector4.zero;
             Vector4 modesZ = Vector4.zero;
             Vector4 evenModes = Vector4.zero;
+            // w = 0: the liquid rests on the floor and the shaders ignore the underside plane.
+            Vector4 liquidBottom = Vector4.zero;
             if (_slosh != null)
             {
                 normal = Vector3.up;
@@ -177,6 +180,11 @@ namespace EnhancedFishtanks.Liquid
                 modesX = _slosh.ModeAmplitudesX;
                 modesZ = _slosh.ModeAmplitudesZ;
                 evenModes = _slosh.EvenModeAmplitudes;
+                Vector3 bottom = _slosh.BottomPoint;
+                if (_slosh.LiftGap > 0f && MotionMath.IsFinite(bottom))
+                {
+                    liquidBottom = new Vector4(bottom.x, bottom.y, bottom.z, 1f);
+                }
             }
             else
             {
@@ -239,6 +247,8 @@ namespace EnhancedFishtanks.Liquid
             ApplyContainerShape(_bodyMaterial);
             _surfaceMaterial.SetVector(EvenModesId, evenModes);
             _bodyMaterial.SetVector(EvenModesId, evenModes);
+            _surfaceMaterial.SetVector(LiquidBottomId, liquidBottom);
+            _bodyMaterial.SetVector(LiquidBottomId, liquidBottom);
         }
 
         /// <summary>Container type and, for a lathe, its height and packed radius profile.</summary>

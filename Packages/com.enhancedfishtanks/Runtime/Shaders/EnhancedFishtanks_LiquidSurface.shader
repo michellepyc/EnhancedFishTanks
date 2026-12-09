@@ -17,6 +17,7 @@ Shader "EnhancedFishtanks/LiquidSurface"
         [HideInInspector] _ModesX ("Slosh Modes X", Vector) = (0, 0, 0, 0)
         [HideInInspector] _ModesZ ("Slosh Modes Z", Vector) = (0, 0, 0, 0)
         [HideInInspector] _EvenModes ("Slosh Even Modes", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LiquidBottom ("Liquid Bottom", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile0 ("Lathe Profile 0", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile1 ("Lathe Profile 1", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile2 ("Lathe Profile 2", Vector) = (0, 0, 0, 0)
@@ -102,9 +103,11 @@ Shader "EnhancedFishtanks/LiquidSurface"
                 outputDepth = hitCS.z / hitCS.w;
 
                 // 5. Liquid below the surface along the ray, until the back face (where the ray leaves the convex
-                //    container) or the nearest opaque object, whichever comes first.
+                //    container), the nearest opaque object, or the underside of floating liquid, whichever comes
+                //    first.
                 float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
                 float thickness = min(backFaceDistance, SceneDistanceAlongRay(screenUV, rayWS)) - t;
+                thickness = min(thickness, DistanceToBottomFromAbove(hitWS, rayWS));
                 half bodyAlpha = LiquidOpacity(thickness) * _WaterColor.a;
 
                 // Surface tint grows towards grazing angles (fresnel); a Blinn-Phong highlight from the main light

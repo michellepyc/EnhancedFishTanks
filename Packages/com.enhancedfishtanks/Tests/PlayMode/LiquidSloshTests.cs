@@ -239,6 +239,9 @@ namespace EnhancedFishtanks.Tests
                     CreateTank(new Vector3(-2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
                 (LiquidSlosh weak, ScriptedTankMotion weakMotion) =
                     CreateTank(new Vector3(2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+                // Pure parametric physics: switch off the phenomenological vertical response.
+                strong.VerticalResponse = 0f;
+                weak.VerticalResponse = 0f;
 
                 // Shake straight up and down at twice the first mode's frequency (Ω = 2ω₁ ≈ 10.6 rad/s).
                 // 4 cm gives a = AΩ² ≈ 4.5 m/s² (ε ≈ 0.46, well above 4ζ ≈ 0.2); 1 cm gives ε ≈ 0.11 (below).
@@ -270,6 +273,104 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
+        public IEnumerator SlowLift_RaisesTheEdges_OnlyWithAVerticalResponse()
+        {
+            float previousCapture = Time.captureDeltaTime;
+            Time.captureDeltaTime = 1f / 60f;
+            try
+            {
+                (LiquidSlosh responsive, ScriptedTankMotion responsiveMotion) =
+                    CreateTank(new Vector3(-2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+                (LiquidSlosh ideal, ScriptedTankMotion idealMotion) =
+                    CreateTank(new Vector3(2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+                responsive.VerticalResponse = 0.1f;
+                ideal.VerticalResponse = 0f;
+
+                // 10 cm up and down at 0.5 Hz: peak a = AΩ² ≈ 1 m/s², far below the m = 2 mode (7.8 rad/s), so the
+                // mode follows quasi-statically: β ≈ c·(½ per axis)·ℓ·a/g ≈ 0.1 · 0.5 · 0.5 m · 0.1 ≈ 2.5 mm.
+                foreach (ScriptedTankMotion motion in new[] { responsiveMotion, idealMotion })
+                {
+                    motion.Mode = ScriptedTankMotion.MotionMode.Sine;
+                    motion.Amplitude = new Vector3(0f, 0.1f, 0f);
+                    motion.Frequency = new Vector3(0f, 0.5f, 0f);
+                    motion.Play();
+                }
+
+                float responsivePeak = 0f;
+                float idealPeak = 0f;
+                for (int frame = 0; frame < 60 * 4; frame++)
+                {
+                    yield return null;
+                    responsivePeak = Mathf.Max(responsivePeak, Mathf.Abs(responsive.EvenModeAmplitudes.x));
+                    idealPeak = Mathf.Max(idealPeak, Mathf.Abs(ideal.EvenModeAmplitudes.x));
+                    Assert.AreEqual(0f, responsive.LiftGap, "a 0.1 g motion must not lift the liquid off");
+                }
+
+                Assert.That(responsivePeak, Is.GreaterThan(0.0015f), $"edges did not follow the lift ({responsivePeak:F5} m)");
+                Assert.That(idealPeak, Is.LessThan(0.0002f), $"ideal fluid reacted directly ({idealPeak:F5} m)");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCapture;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PullingDownFasterThanGravity_LiftsTheLiquidOff_KeepsItsVolume_AndSplashesOnLanding()
+        {
+            float previousCapture = Time.captureDeltaTime;
+            Time.captureDeltaTime = 1f / 60f;
+            try
+            {
+                (LiquidSlosh slosh, ScriptedTankMotion motion) =
+                    CreateTank(Vector3.zero, SloshMath.WaterKinematicViscosity);
+                motion.enabled = false;
+                for (int frame = 0; frame < 5; frame++)
+                {
+                    yield return null;
+                }
+
+                float restSurface = slosh.SurfacePoint.y;
+                Assert.AreEqual(0f, slosh.LiftGap);
+
+                // Pull the tank down at 2g for 0.1 s (six frames), then hold it still: the liquid floats up at +g
+                // relative to the tank, and lands when the tank stops.
+                float maxGap = 0f;
+                for (int frame = 1; frame <= 6; frame++)
+                {
+                    float t = frame / 60f;
+                    slosh.transform.position = new Vector3(0f, -SloshMath.Gravity * t * t, 0f);
+                    yield return null;
+                    maxGap = Mathf.Max(maxGap, slosh.LiftGap);
+                    if (slosh.LiftGap > 0f)
+                    {
+                        double placed = slosh.PlacedLiquidVolume();
+                        Assert.AreEqual(slosh.LiquidVolume, placed, 1e-6 * slosh.LiquidVolume, "floating changed the volume");
+                        // Upright box: constant cross-section, so the whole layer moves up by exactly the gap.
+                        float rise = slosh.SurfacePoint.y - slosh.transform.position.y - restSurface;
+                        Assert.AreEqual(slosh.LiftGap, rise, 1e-4f, "the surface must rise with the floating liquid");
+                    }
+                }
+
+                Assert.That(maxGap, Is.GreaterThan(0.01f), $"liquid did not lift off ({maxGap:F4} m)");
+
+                float lowestCentreMode = 0f;
+                for (int frame = 0; frame < 60; frame++)
+                {
+                    yield return null;
+                    lowestCentreMode = Mathf.Min(lowestCentreMode, slosh.EvenModeAmplitudes.x);
+                }
+
+                Assert.AreEqual(0f, slosh.LiftGap, "liquid never landed");
+                Assert.That(lowestCentreMode, Is.LessThan(-0.001f), $"landing made no splash ({lowestCentreMode:F5} m)");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCapture;
+            }
+        }
+
+        [UnityTest]
         public IEnumerator TiltingTheTank_KeepsTheLiquidVolume()
         {
             (LiquidSlosh slosh, ScriptedTankMotion motion) =
@@ -289,7 +390,7 @@ namespace EnhancedFishtanks.Tests
                 yield return null;
 
                 Assert.AreEqual(volume, slosh.LiquidVolume, 1e-6f, $"stored volume changed at {roll}°");
-                Assert.AreEqual(volume, slosh.VolumeBelowRestSurface(), 1e-6 * volume, $"volume not kept at {roll}°");
+                Assert.AreEqual(volume, slosh.PlacedLiquidVolume(), 1e-6 * volume, $"volume not kept at {roll}°");
             }
         }
 

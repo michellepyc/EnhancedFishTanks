@@ -43,6 +43,7 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int LiquidBottomId = Shader.PropertyToID("_LiquidBottom");
         private static readonly int RippleId = Shader.PropertyToID("_Ripple");
         private static readonly int FoamColorId = Shader.PropertyToID("_FoamColor");
+        private static readonly int AbsorptionTintId = Shader.PropertyToID("_AbsorptionTint");
         private static readonly int FoamParamsId = Shader.PropertyToID("_FoamParams");
 
         // Foam whipped up by shaking appears within about this time (s); it dies down over the preset's lifetime.
@@ -154,6 +155,14 @@ namespace EnhancedFishtanks.Liquid
             {
                 _surfaceMaterial.SetColor(FoamColorId, foam);
                 _bodyMaterial.SetColor(FoamColorId, foam);
+            }
+
+            Vector3 perChannel = preset.AbsorptionPerChannel;
+            var tint = new Vector4(perChannel.x, perChannel.y, perChannel.z, preset.ThicknessDarkening);
+            if (MotionMath.IsFinite(tint))
+            {
+                _surfaceMaterial.SetVector(AbsorptionTintId, tint);
+                _bodyMaterial.SetVector(AbsorptionTintId, tint);
             }
         }
 

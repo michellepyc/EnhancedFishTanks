@@ -18,6 +18,7 @@ Shader "EnhancedFishtanks/LiquidBody"
         [HideInInspector] _LiquidBottom ("Liquid Bottom", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Ripple ("Ripples", Vector) = (0, 0, 0, 0)
         [HideInInspector] _FoamParams ("Foam Parameters", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _AbsorptionTint ("Absorption Tint", Vector) = (1, 1, 1, 0)
         [HideInInspector] _FoamColor ("Foam Colour", Color) = (0.95, 0.98, 1, 0.85)
         [HideInInspector] _LatheProfile0 ("Lathe Profile 0", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile1 ("Lathe Profile 1", Vector) = (0, 0, 0, 0)
@@ -112,9 +113,10 @@ Shader "EnhancedFishtanks/LiquidBody"
                 thickness = min(thickness, DistanceToBottomFromAbove(fragmentWS, rayWS));
 
                 // 4. Beer–Lambert opacity, lit colour and a fresnel rim towards the surface tint.
-                half alpha = LiquidOpacity(thickness) * _WaterColor.a;
+                half4 absorption = LiquidAbsorption(thickness);
+                half alpha = absorption.a * _WaterColor.a;
                 half fresnel = FresnelWeight(normalWS, -rayWS);
-                half3 color = lerp(LitWaterColor(normalWS), _SurfaceColor.rgb, 0.5 * fresnel);
+                half3 color = lerp(LitWaterColor(normalWS) * absorption.rgb, _SurfaceColor.rgb, 0.5 * fresnel);
 
                 // 5. The meniscus line and foam head at the top of the wall.
                 color = lerp(color, LitFoamColor(normalWS), wallFoam);

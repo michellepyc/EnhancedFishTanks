@@ -94,6 +94,8 @@ namespace EnhancedFishtanks.Tests
             _created.Add(preset);
             SetPrivate(preset, "_waterColor", new Color(0.9f, 0.5f, 0.1f, 0.9f));
             SetPrivate(preset, "_absorption", 7f);
+            SetPrivate(preset, "_absorptionPerChannel", new Vector3(0.45f, 1f, 1.6f));
+            SetPrivate(preset, "_thicknessDarkening", 0.8f);
 
             LiquidRenderer renderer = CreateTank(Vector3.zero, Quaternion.identity, 0.5f, preset: preset);
             yield return null;
@@ -105,6 +107,8 @@ namespace EnhancedFishtanks.Tests
             Assert.AreEqual(0.1f, water.b, 1e-3f);
             Assert.AreEqual(0.9f, water.a, 1e-3f);
             Assert.AreEqual(7f, renderer.SurfaceMaterial.GetFloat("_Absorption"));
+            Assert.AreEqual(new Vector4(0.45f, 1f, 1.6f, 0.8f), renderer.BodyMaterial.GetVector("_AbsorptionTint"));
+            Assert.AreEqual(new Vector4(0.45f, 1f, 1.6f, 0.8f), renderer.SurfaceMaterial.GetVector("_AbsorptionTint"));
             Assert.AreEqual(7f, renderer.BodyMaterial.GetFloat("_Absorption"));
         }
 

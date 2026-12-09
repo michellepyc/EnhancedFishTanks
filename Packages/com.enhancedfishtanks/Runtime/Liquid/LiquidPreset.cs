@@ -34,6 +34,16 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _absorption = 1.5f;
 
+        [Tooltip("Per-channel multipliers of σ (red, green, blue). Channels absorbed less show through thin layers " +
+                 "(cola: red edges). (1, 1, 1) absorbs all colours alike.")]
+        [SerializeField]
+        private Vector3 _absorptionPerChannel = Vector3.one;
+
+        [Tooltip("How much thick paths darken towards their transmitted brightness (0 = not at all; cola ≈ 0.8).")]
+        [SerializeField]
+        [Range(0f, 1f)]
+        private float _thicknessDarkening;
+
         [Tooltip("Strength of the cosmetic surface ripples (0 = mirror-flat). Agitation and viscosity scale it further.")]
         [SerializeField]
         [Range(0f, 1f)]
@@ -76,6 +86,12 @@ namespace EnhancedFishtanks.Liquid
         /// <summary>Absorption coefficient σ (1/m).</summary>
         public float Absorption => _absorption;
 
+        /// <summary>Per-channel multipliers of σ (red, green, blue).</summary>
+        public Vector3 AbsorptionPerChannel => _absorptionPerChannel;
+
+        /// <summary>How much thick paths darken (0–1).</summary>
+        public float ThicknessDarkening => _thicknessDarkening;
+
         /// <summary>Strength of the cosmetic surface ripples (0–1); see <see cref="LiquidEffectsMath"/>.</summary>
         public float RippleStrength => _rippleStrength;
 
@@ -111,8 +127,14 @@ namespace EnhancedFishtanks.Liquid
             // Colours are blended with straight alpha; keep every channel in [0, 1].
             _waterColor = Clamp01(_waterColor);
             _surfaceColor = Clamp01(_surfaceColor);
-            // Negative absorption would make the liquid emit light; 50/m is already opaque within 10 cm.
-            _absorption = Mathf.Clamp(_absorption, 0f, 50f);
+            // Negative absorption would make the liquid emit light. Blending is linear, so a few percent of
+            // transmitted light still reads as clearly see-through on screen: a dark drink like cola needs
+            // σ ≈ 90/m to look nearly black through 8 cm. 200/m is black within 3 cm.
+            _absorption = Mathf.Clamp(_absorption, 0f, 200f);
+            // Each channel's multiplier: zero would make that colour pass unabsorbed forever; 5 is plenty of spread.
+            _absorptionPerChannel = new Vector3(Mathf.Clamp(_absorptionPerChannel.x, 0.05f, 5f),
+                Mathf.Clamp(_absorptionPerChannel.y, 0.05f, 5f), Mathf.Clamp(_absorptionPerChannel.z, 0.05f, 5f));
+            _thicknessDarkening = Mathf.Clamp01(_thicknessDarkening);
             // A fraction of full ripple strength.
             _rippleStrength = Mathf.Clamp01(_rippleStrength);
             _foamColor = Clamp01(_foamColor);

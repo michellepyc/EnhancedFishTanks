@@ -13,9 +13,11 @@ MonoBehaviour:
   m_Name: Soda
   m_EditorClassIdentifier: 
   _kinematicViscosity: 0.000001
-  _waterColor: {r: 0.38, g: 0.17, b: 0.05, a: 0.95}
-  _surfaceColor: {r: 0.85, g: 0.7, b: 0.55, a: 0.6}
-  _absorption: 6
+  _waterColor: {r: 0.6, g: 0.28, b: 0.1, a: 0.98}
+  _surfaceColor: {r: 0.3, g: 0.17, b: 0.08, a: 0.5}
+  _absorption: 90
+  _absorptionPerChannel: {x: 0.6, y: 0.85, z: 1.4}
+  _thicknessDarkening: 0.85
   _rippleStrength: 1
   _foamColor: {r: 0.93, g: 0.86, b: 0.74, a: 0.95}
   _restFoam: 0.6

@@ -36,6 +36,7 @@ CBUFFER_START(UnityPerMaterial)
     half4 _SurfaceColor;        // rgb: surface tint; a: strength of the surface tint
     half4 _FoamColor;           // rgb: foam colour; a: foam opacity
     float _Absorption;          // σ, absorption coefficient (1/m)
+    float4 _AbsorptionTint;     // rgb: per-channel multipliers of σ; a: how much thick paths darken (0 = not at all)
     float _FresnelPower;        // exponent of the Schlick-style fresnel term
     float4 _LatheProfile0;      // lathe inner radii (m) at 16 equally spaced heights, floor to top: samples 0-3
     float4 _LatheProfile1;      // samples 4-7
@@ -519,9 +520,20 @@ float SceneDistanceAlongRay(float2 screenUV, float3 rayDirectionWS)
 
 // Beer–Lambert law: the fraction of light absorbed over a path of length d through a medium with absorption
 // coefficient σ is 1 − exp(−σ d). Used directly as the liquid's opacity (single channel).
-half LiquidOpacity(float thickness)
+// Beer–Lambert absorption per colour channel over a path of length d: transmittance T = exp(−σ·tint·d).
+// Returns rgb: the factor applied to the liquid colour, a: the opacity (mean of 1 − T).
+// The factor is the hue that survives the path (T over its brightest channel), so thin layers take the
+// least-absorbed colour (cola: red at the edges), darkened towards the brightest transmittance by
+// _AbsorptionTint.a (cola: a near-black core). With tint (1, 1, 1) and no darkening this is plain single-channel
+// absorption: factor 1, opacity 1 − exp(−σ·d).
+half4 LiquidAbsorption(float thickness)
 {
-    return (half)(1.0 - exp(-_Absorption * max(thickness, 0.0)));
+    float3 transmitted = exp(-_Absorption * _AbsorptionTint.rgb * max(thickness, 0.0));
+    float brightest = max(max(transmitted.r, transmitted.g), transmitted.b);
+    float3 hue = transmitted / max(brightest, 1e-4);
+    float brightness = lerp(1.0, brightest, saturate(_AbsorptionTint.a));
+    float opacity = 1.0 - (transmitted.r + transmitted.g + transmitted.b) / 3.0;
+    return half4(hue * brightness, opacity);
 }
 
 // Schlick-style fresnel weight: 0 looking straight at a surface, rising to 1 at grazing angles.

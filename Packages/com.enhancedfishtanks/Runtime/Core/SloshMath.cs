@@ -134,8 +134,11 @@ namespace EnhancedFishtanks
         /// <remarks>
         /// In the tank's frame the liquid feels gravity plus the opposite of the tank's acceleration. Lifting the
         /// tank stiffens the slosh (higher ω); dropping it softens it, and in free fall the restoring force
-        /// vanishes. The clamp keeps the model away from free fall and violent jolts, where a linear model of a
-        /// liquid that would leave the floor no longer applies.
+        /// vanishes. Because every mode's ω² is proportional to g_eff, shaking the tank up and down modulates the
+        /// restoring force periodically: each mode then obeys a damped Mathieu equation and grows when the shaking
+        /// is near twice its frequency and its amplitude exceeds a/g ≈ 4ζ — Faraday waves (Benjamin &amp; Ursell
+        /// 1954). The clamp keeps the model away from free fall and violent jolts, where a linear model of a liquid
+        /// that would leave the floor no longer applies.
         /// </remarks>
         /// <param name="upwardAcceleration">The tank's acceleration along world up (m/s²).</param>
         public static float EffectiveGravity(float upwardAcceleration)
@@ -229,6 +232,98 @@ namespace EnhancedFishtanks
 
         /// <summary>Largest |J₁| anywhere (at x ≈ 1.8412); bounds the interior peaks of the normalised shapes.</summary>
         public const float BesselJ1Maximum = 0.58187f;
+
+        /// <summary>
+        /// Number of symmetric modes simulated per container: for a box the even modes m = 2, 4 along each axis,
+        /// for a cylinder the first two axisymmetric ("breathing") modes. Horizontal shaking cannot drive them; only
+        /// vertical shaking can, parametrically (Faraday waves).
+        /// </summary>
+        public const int EvenModesPerAxis = 2;
+
+        /// <summary>Mode number m of the i-th even box mode: 2, 4.</summary>
+        public static int EvenModeNumber(int index)
+        {
+            return 2 * index + 2;
+        }
+
+        /// <summary>
+        /// λₙ, the n-th zero of J₁ (index 0..1: 3.8317, 7.0156): the axisymmetric sloshing modes of an upright
+        /// cylinder have shape J₀(λₙr/R), which meets the wall with zero slope because J₀′ = −J₁ vanishes there.
+        /// </summary>
+        public static float CylinderAxisymmetricRoot(int index)
+        {
+            return index == 0 ? 3.8317f : 7.0156f;
+        }
+
+        /// <summary>J₀(λₙ) for the two axisymmetric cylinder modes, used to normalise their shapes to 1 at the wall.</summary>
+        public static float CylinderAxisymmetricWallValue(int index)
+        {
+            return index == 0 ? -0.402759f : 0.300116f;
+        }
+
+        /// <summary>
+        /// Normalised axisymmetric cylinder mode ψ = J₀(λₙr/R)/J₀(λₙ), r clamped to R. 1 at the wall; its
+        /// integral over the disc is zero (∫J₀(λr)r dr = R J₁(λR)/λ = 0), so it adds no volume.
+        /// </summary>
+        public static float CylinderAxisymmetricShape(float radius, int index, float r)
+        {
+            float clampedR = Mathf.Min(Mathf.Abs(r), Mathf.Max(radius, 1e-4f));
+            return BesselJ0(CylinderAxisymmetricRoot(index) * clampedR / Mathf.Max(radius, 1e-4f)) /
+                   CylinderAxisymmetricWallValue(index);
+        }
+
+        /// <summary>Largest |ψ| of an axisymmetric mode: at the centre, 1/|J₀(λₙ)| (2.48 and 3.33).</summary>
+        public static float CylinderAxisymmetricShapeMaximum(int index)
+        {
+            return 1f / Mathf.Abs(CylinderAxisymmetricWallValue(index));
+        }
+
+        /// <summary>
+        /// Small forcing that vertical acceleration leaks into every mode: F = ε · a_up · s, with a fixed sign s.
+        /// </summary>
+        /// <remarks>
+        /// IMPERFECTION MODEL. In an ideal linear tank, shaking straight up and down cannot start waves from a flat
+        /// surface; it can only amplify waves already there (parametric resonance, see <see cref="EffectiveGravity"/>).
+        /// Real tanks always have tiny disturbances — the meniscus at the walls, slight misalignment — which is how
+        /// Faraday waves begin. ε (about 10⁻³) reproduces that seed: a few tenths of a millimetre, invisible on its
+        /// own, which the parametric term then amplifies only when the shaking is strong enough and at about twice a
+        /// mode's frequency. A still tank (a_up = 0) receives exactly nothing.
+        /// </remarks>
+        /// <param name="coupling">ε (dimensionless).</param>
+        /// <param name="upwardAcceleration">The tank's upward acceleration (m/s²).</param>
+        /// <param name="modeIndex">Index used to alternate the sign so neighbouring modes are seeded differently.</param>
+        public static float ImperfectionForcing(float coupling, float upwardAcceleration, int modeIndex)
+        {
+            float sign = modeIndex % 2 == 0 ? 1f : -1f;
+            return coupling * upwardAcceleration * sign;
+        }
+
+        /// <summary>
+        /// Bessel function of the first kind of order zero, J₀(x), by the approximations of Press et al., Numerical
+        /// Recipes (bessj0); absolute error about 1e-8. The liquid shaders use the same formula.
+        /// </summary>
+        public static float BesselJ0(float x)
+        {
+            double ax = System.Math.Abs((double)x);
+            if (ax < 8.0)
+            {
+                double y = (double)x * x;
+                double a1 = 57568490574.0 + y * (-13362590354.0 + y * (651619640.7 + y * (-11214424.18 +
+                    y * (77392.33017 + y * -184.9052456))));
+                double a2 = 57568490411.0 + y * (1029532985.0 + y * (9494680.718 + y * (59272.64853 +
+                    y * (267.8532712 + y))));
+                return (float)(a1 / a2);
+            }
+
+            double z = 8.0 / ax;
+            double zz = z * z;
+            double xx = ax - 0.785398164;
+            double p = 1.0 + zz * (-0.1098628627e-2 + zz * (0.2734510407e-4 + zz * (-0.2073370639e-5 +
+                zz * 0.2093887211e-6)));
+            double q = -0.1562499995e-1 + zz * (0.1430488765e-3 + zz * (-0.6911147651e-5 + zz * (0.7621095161e-6 -
+                zz * 0.934935152e-7)));
+            return (float)(System.Math.Sqrt(0.636619772 / ax) * (System.Math.Cos(xx) * p - z * System.Math.Sin(xx) * q));
+        }
 
         /// <summary>Wavenumber kₙ = ξₙ/R (1/m) of cylinder mode n in a cylinder of radius R.</summary>
         public static float CylinderModeWavenumber(float radius, int index)

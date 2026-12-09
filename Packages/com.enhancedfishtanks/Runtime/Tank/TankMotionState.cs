@@ -98,6 +98,14 @@ namespace EnhancedFishtanks.Tank
         /// <summary>Unfiltered change of <see cref="AngularVelocity"/> measured this frame (rad/s), or zero.</summary>
         public Vector3 AngularVelocityChange { get; private set; }
 
+        /// <summary>
+        /// Unfiltered linear acceleration from the latest sample (m/s², world space), held between samples. Unlike
+        /// <see cref="LinearAcceleration"/> it has no smoothing lag, so fast vibration (several hertz) keeps its full
+        /// amplitude; the liquid uses its vertical part for the gravity it feels. Not part of
+        /// <see cref="ITankMotionSource"/>.
+        /// </summary>
+        public Vector3 RawLinearAcceleration { get; private set; }
+
         /// <summary>The transform whose position and rotation are measured.</summary>
         public Transform MeasurementPoint => _measurementPoint != null ? _measurementPoint : transform;
 
@@ -134,6 +142,7 @@ namespace EnhancedFishtanks.Tank
             Agitation = 0f;
             LinearVelocityChange = Vector3.zero;
             AngularVelocityChange = Vector3.zero;
+            RawLinearAcceleration = Vector3.zero;
             MotionReset?.Invoke(this);
         }
 
@@ -190,6 +199,7 @@ namespace EnhancedFishtanks.Tank
 
             Vector3 linearAcceleration = LinearAcceleration;
             Vector3 angularAcceleration = AngularAcceleration;
+            Vector3 unfilteredAcceleration = RawLinearAcceleration;
             if (_historyFrames >= 2)
             {
                 // Each backward difference is the velocity at the MIDPOINT of its interval, so the two velocities
@@ -197,6 +207,7 @@ namespace EnhancedFishtanks.Tank
                 // the result whenever frame times vary.
                 float velocitySpacing = 0.5f * (_previousSampleInterval + sampleInterval);
                 Vector3 rawLinearAcceleration = (velocity - _previousVelocity) / velocitySpacing;
+                unfilteredAcceleration = rawLinearAcceleration;
                 Vector3 rawAngularAcceleration = (angularVelocity - _previousAngularVelocity) / velocitySpacing;
 
                 // a_raw is still noisy, so it is low-pass filtered with a frame-rate independent first-order
@@ -219,6 +230,7 @@ namespace EnhancedFishtanks.Tank
 
             if (!MotionMath.IsFinite(velocity) || !MotionMath.IsFinite(angularVelocity) ||
                 !MotionMath.IsFinite(linearAcceleration) || !MotionMath.IsFinite(angularAcceleration) ||
+                !MotionMath.IsFinite(unfilteredAcceleration) ||
                 !float.IsFinite(agitation))
             {
                 // A NaN/∞ pose (or a numerically absurd jump) must never reach the liquid or the fish.
@@ -242,6 +254,7 @@ namespace EnhancedFishtanks.Tank
             LinearVelocity = velocity;
             AngularVelocity = angularVelocity;
             LinearAcceleration = linearAcceleration;
+            RawLinearAcceleration = unfilteredAcceleration;
             AngularAcceleration = angularAcceleration;
             Agitation = Mathf.Max(0f, agitation);
 

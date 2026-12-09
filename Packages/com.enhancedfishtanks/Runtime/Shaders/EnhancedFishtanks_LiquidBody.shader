@@ -14,6 +14,7 @@ Shader "EnhancedFishtanks/LiquidBody"
         [HideInInspector] _BoxHalfExtents ("Box Half Extents", Vector) = (0.5, 0.3, 0.25, 0)
         [HideInInspector] _ModesX ("Slosh Modes X", Vector) = (0, 0, 0, 0)
         [HideInInspector] _ModesZ ("Slosh Modes Z", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _EvenModes ("Slosh Even Modes", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile0 ("Lathe Profile 0", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile1 ("Lathe Profile 1", Vector) = (0, 0, 0, 0)
         [HideInInspector] _LatheProfile2 ("Lathe Profile 2", Vector) = (0, 0, 0, 0)

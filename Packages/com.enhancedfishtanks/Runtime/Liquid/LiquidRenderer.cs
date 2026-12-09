@@ -39,6 +39,7 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int LatheProfile3Id = Shader.PropertyToID("_LatheProfile3");
         private static readonly int ModesXId = Shader.PropertyToID("_ModesX");
         private static readonly int ModesZId = Shader.PropertyToID("_ModesZ");
+        private static readonly int EvenModesId = Shader.PropertyToID("_EvenModes");
         private static readonly int WaterColorId = Shader.PropertyToID("_WaterColor");
         private static readonly int SurfaceColorId = Shader.PropertyToID("_SurfaceColor");
         private static readonly int AbsorptionId = Shader.PropertyToID("_Absorption");
@@ -168,12 +169,14 @@ namespace EnhancedFishtanks.Liquid
             Vector3 point;
             Vector4 modesX = Vector4.zero;
             Vector4 modesZ = Vector4.zero;
+            Vector4 evenModes = Vector4.zero;
             if (_slosh != null)
             {
                 normal = Vector3.up;
                 point = _slosh.SurfacePoint;
                 modesX = _slosh.ModeAmplitudesX;
                 modesZ = _slosh.ModeAmplitudesZ;
+                evenModes = _slosh.EvenModeAmplitudes;
             }
             else
             {
@@ -183,11 +186,12 @@ namespace EnhancedFishtanks.Liquid
                 point = plane.ClosestPointOnPlane(containerPosition);
             }
 
-            if (!MotionMath.IsFinite(modesX) || !MotionMath.IsFinite(modesZ))
+            if (!MotionMath.IsFinite(modesX) || !MotionMath.IsFinite(modesZ) || !MotionMath.IsFinite(evenModes))
             {
                 // A bad mode amplitude must never reach the GPU; draw the rest plane instead.
                 modesX = Vector4.zero;
                 modesZ = Vector4.zero;
+                evenModes = Vector4.zero;
             }
 
             if (!MotionMath.IsFinite(normal) || normal.sqrMagnitude < 0.25f || !MotionMath.IsFinite(point) ||
@@ -233,6 +237,8 @@ namespace EnhancedFishtanks.Liquid
             Apply(_bodyMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, modesX, modesZ);
             ApplyContainerShape(_surfaceMaterial);
             ApplyContainerShape(_bodyMaterial);
+            _surfaceMaterial.SetVector(EvenModesId, evenModes);
+            _bodyMaterial.SetVector(EvenModesId, evenModes);
         }
 
         /// <summary>Container type and, for a lathe, its height and packed radius profile.</summary>

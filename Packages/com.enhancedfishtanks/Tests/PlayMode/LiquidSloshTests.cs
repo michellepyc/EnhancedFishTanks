@@ -228,6 +228,48 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
+        public IEnumerator VerticalShaking_GrowsFaradayWavesOnlyAboveThreshold()
+        {
+            // A fixed 1/60 s clock makes the run deterministic and fast (and immune to editor stalls).
+            float previousCapture = Time.captureDeltaTime;
+            Time.captureDeltaTime = 1f / 60f;
+            try
+            {
+                (LiquidSlosh strong, ScriptedTankMotion strongMotion) =
+                    CreateTank(new Vector3(-2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+                (LiquidSlosh weak, ScriptedTankMotion weakMotion) =
+                    CreateTank(new Vector3(2f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+
+                // Shake straight up and down at twice the first mode's frequency (Ω = 2ω₁ ≈ 10.6 rad/s).
+                // 4 cm gives a = AΩ² ≈ 4.5 m/s² (ε ≈ 0.46, well above 4ζ ≈ 0.2); 1 cm gives ε ≈ 0.11 (below).
+                float shakeFrequency = 2f * strong.NaturalFrequencyX / (2f * Mathf.PI);
+                foreach ((ScriptedTankMotion motion, float amplitude) in new[] { (strongMotion, 0.04f), (weakMotion, 0.01f) })
+                {
+                    motion.Mode = ScriptedTankMotion.MotionMode.Sine;
+                    motion.Amplitude = new Vector3(0f, amplitude, 0f);
+                    motion.Frequency = new Vector3(0f, shakeFrequency, 0f);
+                    motion.Play();
+                }
+
+                float strongPeak = 0f;
+                float weakPeak = 0f;
+                for (int frame = 0; frame < 60 * 25; frame++)
+                {
+                    yield return null;
+                    strongPeak = Mathf.Max(strongPeak, Mathf.Abs(strong.ModeAmplitudesX.x));
+                    weakPeak = Mathf.Max(weakPeak, Mathf.Abs(weak.ModeAmplitudesX.x));
+                }
+
+                Assert.That(strongPeak, Is.GreaterThan(0.003f), $"no Faraday growth ({strongPeak:F5} m)");
+                Assert.That(weakPeak, Is.LessThan(0.0005f), $"grew below threshold ({weakPeak:F5} m)");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCapture;
+            }
+        }
+
+        [UnityTest]
         public IEnumerator MotionReset_ResetsSlosh()
         {
             (LiquidSlosh slosh, ScriptedTankMotion motion) =

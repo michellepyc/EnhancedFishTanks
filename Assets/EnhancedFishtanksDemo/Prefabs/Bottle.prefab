@@ -457,7 +457,7 @@ MonoBehaviour:
   _dampingRatio: 0.35
   _maxSubstep: 0.004166667
   _tiltDegreesPerPixel: 0.3
-  _maxTiltDegrees: 50
+  _maxTiltDegrees: 80
   _dragBounds:
     m_Center: {x: 0, y: 0, z: 0}
     m_Extent: {x: 0.6, y: 0.3, z: 0.3}

@@ -109,6 +109,39 @@ namespace EnhancedFishtanks.Input
 #endif
         }
 
+        /// <summary>
+        /// Held arrow keys as two axes: x = right − left, y = up − down, each −1, 0 or 1.
+        /// </summary>
+        public static Vector2 ArrowKeyAxes
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM && EFT_INPUT_SYSTEM_PACKAGE
+                Keyboard keyboard = Keyboard.current;
+                if (keyboard == null)
+                {
+                    return Vector2.zero;
+                }
+
+                return new Vector2(
+                    Axis(keyboard.rightArrowKey.isPressed, keyboard.leftArrowKey.isPressed),
+                    Axis(keyboard.upArrowKey.isPressed, keyboard.downArrowKey.isPressed));
+#elif ENABLE_LEGACY_INPUT_MANAGER
+                return new Vector2(
+                    Axis(UnityEngine.Input.GetKey(KeyCode.RightArrow), UnityEngine.Input.GetKey(KeyCode.LeftArrow)),
+                    Axis(UnityEngine.Input.GetKey(KeyCode.UpArrow), UnityEngine.Input.GetKey(KeyCode.DownArrow)));
+#else
+                return Vector2.zero;
+#endif
+            }
+        }
+
+        /// <summary>+1 if only the positive key is held, −1 if only the negative one, else 0.</summary>
+        private static float Axis(bool positive, bool negative)
+        {
+            return (positive ? 1f : 0f) - (negative ? 1f : 0f);
+        }
+
 #if ENABLE_INPUT_SYSTEM && EFT_INPUT_SYSTEM_PACKAGE
         private static UnityEngine.InputSystem.Controls.ButtonControl GetButton(Mouse mouse, PointerButton button)
         {

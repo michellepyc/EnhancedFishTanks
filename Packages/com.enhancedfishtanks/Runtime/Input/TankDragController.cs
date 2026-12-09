@@ -19,7 +19,12 @@ namespace EnhancedFishtanks.Input
     /// with a per-axis damped spring, a = k(target − x) − c·v.
     /// Right drag: pitch and roll targets follow the mouse (degrees per pixel, clamped), about the camera's
     /// horizontal right and forward axes, through a rotational spring with the same feel. On release the tilt
-    /// springs back upright; the position stays where it was dropped.
+    /// springs back; the position stays where it was dropped.
+    /// Arrow keys: tilt the selected tank (the one last clicked with either button; clicking empty space clears
+    /// the selection) at a steady rate, with the same mapping as a right-drag (up pitches the top away from the
+    /// camera, right rolls the right side down). A key tilt stays when the keys are released.
+    /// Both tilts are limited to <c>Max Tilt Degrees</c> between the tank's up axis and vertical, measured from
+    /// vertical rather than from the pose a drag started in, so repeated tilts cannot add up past the limit.
     /// R: return to the pose the tank had when this component was enabled.
     /// </para>
     /// <para>
@@ -68,9 +73,13 @@ namespace EnhancedFishtanks.Input
         [SerializeField]
         private float _tiltDegreesPerPixel = 0.3f;
 
-        [Tooltip("Largest pitch or roll, in degrees.")]
+        [Tooltip("Largest angle between the tank's up axis and vertical, in degrees.")]
         [SerializeField]
         private float _maxTiltDegrees = 50f;
+
+        [Tooltip("Tilt rate while an arrow key is held (selected tank only), in degrees per second.")]
+        [SerializeField]
+        private float _keyTiltDegreesPerSecond = 60f;
 
         [Tooltip("Region the tank may be dragged within, relative to its home position (metres).")]
         [SerializeField]
@@ -103,12 +112,16 @@ namespace EnhancedFishtanks.Input
         private Vector3 _grabOffset;
         private Vector2 _lastPointer;
         private bool _isActive;
+        private bool _isSelected;
 
         /// <summary>True while the tank is held with the left mouse button.</summary>
         public bool IsDraggingPosition => _isDraggingPosition;
 
         /// <summary>True while the tank is being tilted with the right mouse button.</summary>
         public bool IsTilting => _isTilting;
+
+        /// <summary>True if this tank was the last one clicked, so the arrow keys tilt it.</summary>
+        public bool IsSelected => _isSelected;
 
         /// <summary>The camera used for picking.</summary>
         public Camera Camera
@@ -198,7 +211,7 @@ namespace EnhancedFishtanks.Input
                 SyncToTransform();
             }
 
-            HandleInput();
+            HandleInput(deltaTime);
 
             if (!_isActive)
             {
@@ -220,7 +233,7 @@ namespace EnhancedFishtanks.Input
             }
         }
 
-        private void HandleInput()
+        private void HandleInput(float deltaTime)
         {
             if (!DesktopInput.HasPointer)
             {
@@ -235,7 +248,16 @@ namespace EnhancedFishtanks.Input
                 return;
             }
 
-            if (DesktopInput.WasPressedThisFrame(PointerButton.Left) && TryPick(pointer, out Vector3 grabPoint))
+            bool leftPressed = DesktopInput.WasPressedThisFrame(PointerButton.Left);
+            bool rightPressed = DesktopInput.WasPressedThisFrame(PointerButton.Right);
+            Vector3 grabPoint = default;
+            if (leftPressed || rightPressed)
+            {
+                // Any click selects the tank under the pointer; a click that misses this tank deselects it.
+                _isSelected = TryPick(pointer, out grabPoint);
+            }
+
+            if (leftPressed && _isSelected)
             {
                 BeginActive();
                 _isDraggingPosition = true;
@@ -245,14 +267,27 @@ namespace EnhancedFishtanks.Input
                 _grabOffset = _position - grabPoint;
             }
 
-            if (DesktopInput.WasPressedThisFrame(PointerButton.Right) && TryPick(pointer, out _))
+            if (rightPressed && _isSelected)
             {
                 BeginActive();
                 _isTilting = true;
                 _lastPointer = pointer;
-                // Tilt about the camera's horizontal axes so the controls feel the same from any viewing angle.
-                _pitchAxis = HorizontalAxis(_camera.transform.right, Vector3.right);
-                _rollAxis = HorizontalAxis(_camera.transform.forward, Vector3.forward);
+                SetTiltAxesFromCamera();
+            }
+
+            Vector2 arrows = DesktopInput.ArrowKeyAxes;
+            if (_isSelected && !_isTilting && arrows != Vector2.zero)
+            {
+                if (!_isActive)
+                {
+                    // Only pick new axes from rest: changing them mid-swing would make the tank jump.
+                    BeginActive();
+                    SetTiltAxesFromCamera();
+                }
+
+                // (pitch, roll) = (up/down, right/left), as for a right-drag.
+                float step = _keyTiltDegreesPerSecond * deltaTime;
+                MoveTiltTarget(new Vector2(arrows.y * step, arrows.x * step));
             }
 
             if (_isDraggingPosition)
@@ -276,7 +311,7 @@ namespace EnhancedFishtanks.Input
             {
                 if (!DesktopInput.IsPressed(PointerButton.Right))
                 {
-                    // Released: spring back upright.
+                    // Released: spring back to the pose the drag started from.
                     _isTilting = false;
                     _tiltTarget = Vector2.zero;
                 }
@@ -285,10 +320,7 @@ namespace EnhancedFishtanks.Input
                     Vector2 pointerDelta = pointer - _lastPointer;
                     _lastPointer = pointer;
                     // Mouse up pitches the top away from the camera; mouse right rolls the right side down.
-                    _tiltTarget.x = Mathf.Clamp(_tiltTarget.x + pointerDelta.y * _tiltDegreesPerPixel,
-                        -_maxTiltDegrees, _maxTiltDegrees);
-                    _tiltTarget.y = Mathf.Clamp(_tiltTarget.y + pointerDelta.x * _tiltDegreesPerPixel,
-                        -_maxTiltDegrees, _maxTiltDegrees);
+                    MoveTiltTarget(new Vector2(pointerDelta.y, pointerDelta.x) * _tiltDegreesPerPixel);
                 }
             }
         }
@@ -318,6 +350,45 @@ namespace EnhancedFishtanks.Input
                 _tiltVelocity += tiltAcceleration * h;
                 _tilt += _tiltVelocity * h;
             }
+        }
+
+        /// <summary>Tilt about the camera's horizontal axes so the controls feel the same from any viewing angle.</summary>
+        private void SetTiltAxesFromCamera()
+        {
+            _pitchAxis = HorizontalAxis(_camera.transform.right, Vector3.right);
+            _rollAxis = HorizontalAxis(_camera.transform.forward, Vector3.forward);
+        }
+
+        /// <summary>
+        /// Adds <paramref name="delta"/> (pitch, roll in degrees) to the tilt target, one axis at a time. A step is
+        /// refused if it would take the tank's up axis past <see cref="_maxTiltDegrees"/> from vertical, unless it
+        /// brings it back towards vertical; doing the axes separately lets the tilt slide along the limit.
+        /// </summary>
+        private void MoveTiltTarget(Vector2 delta)
+        {
+            float current = TiltFromVertical(_tiltTarget);
+            Vector2 candidate = new Vector2(_tiltTarget.x + delta.x, _tiltTarget.y);
+            float angle = TiltFromVertical(candidate);
+            if (angle <= _maxTiltDegrees || angle <= current)
+            {
+                _tiltTarget = candidate;
+                current = angle;
+            }
+
+            candidate = new Vector2(_tiltTarget.x, _tiltTarget.y + delta.y);
+            angle = TiltFromVertical(candidate);
+            if (angle <= _maxTiltDegrees || angle <= current)
+            {
+                _tiltTarget = candidate;
+            }
+        }
+
+        /// <summary>Angle in degrees between vertical and the tank's up axis at a given (pitch, roll) tilt.</summary>
+        private float TiltFromVertical(Vector2 tilt)
+        {
+            Quaternion rotation = Quaternion.AngleAxis(tilt.x, _pitchAxis) * Quaternion.AngleAxis(tilt.y, _rollAxis) *
+                                  _restRotation;
+            return Vector3.Angle(rotation * Vector3.up, Vector3.up);
         }
 
         private bool TryPick(Vector2 pointer, out Vector3 hitPoint)
@@ -398,6 +469,8 @@ namespace EnhancedFishtanks.Input
             _tiltDegreesPerPixel = Mathf.Clamp(_tiltDegreesPerPixel, 0.01f, 5f);
             // Past about 85° the tank is on its side and the liquid model's assumptions no longer hold.
             _maxTiltDegrees = Mathf.Clamp(_maxTiltDegrees, 0f, 85f);
+            // Zero would make the arrow keys do nothing; past 360°/s a tap would spin the tank out of control.
+            _keyTiltDegreesPerSecond = Mathf.Clamp(_keyTiltDegreesPerSecond, 1f, 360f);
             // A negative size would invert the clamp region.
             _dragBounds.extents = Vector3.Max(_dragBounds.extents, Vector3.zero);
         }

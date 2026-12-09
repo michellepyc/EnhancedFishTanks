@@ -6,8 +6,8 @@ namespace EnhancedFishtanks.Demo
 {
     /// <summary>
     /// On-screen readout of one tank: acceleration magnitude, agitation and angular speed, plus (when a
-    /// <see cref="LiquidSlosh"/> is assigned) the slosh natural frequencies and surface slopes. Press H to show or
-    /// hide it.
+    /// <see cref="LiquidSlosh"/> is assigned) the slosh natural frequencies and surface slopes, with a one-line
+    /// reminder of the mouse and keyboard controls along the bottom of the screen. Press H to show or hide it.
     /// </summary>
     /// <remarks>
     /// A development and demo aid only. It reads an <see cref="ITankMotionSource"/> and draws with IMGUI. To keep
@@ -31,6 +31,8 @@ namespace EnhancedFishtanks.Demo
         private const string FrequencyZLabel = "ω₀ z  (rad/s)";
         private const string SlopeXLabel = "slope s_x";
         private const string SlopeZLabel = "slope s_z";
+        private const string ControlsHint =
+            "Left-drag: move   Right-drag: tilt   Click + arrow keys: tilt and hold   R: reset";
 
         [Tooltip("The tank to read: any component implementing ITankMotionSource (e.g. TankMotionState).")]
         [SerializeField]
@@ -107,6 +109,10 @@ namespace EnhancedFishtanks.Demo
             int rows = _slosh != null ? 8 : 4;
             float x = _screenPosition.x;
             float y = _screenPosition.y;
+
+            // Controls reminder, bottom-left.
+            GUI.Label(new Rect(8f, Screen.height - rowHeight - 8f, Screen.width - 16f, rowHeight), ControlsHint,
+                _labelStyle);
 
             GUI.Box(new Rect(x, y, width, rows * rowHeight + 12f), GUIContent.none);
             x += 8f;

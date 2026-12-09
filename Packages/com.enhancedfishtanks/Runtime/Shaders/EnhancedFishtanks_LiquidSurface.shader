@@ -16,6 +16,12 @@ Shader "EnhancedFishtanks/LiquidSurface"
         [HideInInspector] _BoxHalfExtents ("Box Half Extents", Vector) = (0.5, 0.3, 0.25, 0)
         [HideInInspector] _ModesX ("Slosh Modes X", Vector) = (0, 0, 0, 0)
         [HideInInspector] _ModesZ ("Slosh Modes Z", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheProfile0 ("Lathe Profile 0", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheProfile1 ("Lathe Profile 1", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheProfile2 ("Lathe Profile 2", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheProfile3 ("Lathe Profile 3", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheHeight ("Lathe Height", Float) = 0
+        [HideInInspector] _ContainerType ("Container Type", Float) = 0
     }
 
     SubShader
@@ -85,7 +91,7 @@ Shader "EnhancedFishtanks/LiquidSurface"
                 // 3. The hit must be inside the container; otherwise this ray crosses the plane outside the glass and
                 //    the "surface" would appear through a side wall.
                 float3 hitWS = cameraWS + rayWS * t;
-                if (!BoxContains(ToContainerPoint(hitWS), _BoxHalfExtents.xyz))
+                if (!ContainerContains(ToContainerPoint(hitWS)))
                 {
                     discard;
                 }

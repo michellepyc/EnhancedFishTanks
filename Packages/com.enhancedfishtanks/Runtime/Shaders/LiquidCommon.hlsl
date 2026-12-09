@@ -9,8 +9,10 @@
 // (fish) fade with depth. Everything per-material lives in one UnityPerMaterial CBUFFER without arrays, which keeps
 // both shaders compatible with the SRP Batcher.
 //
-// Conventions: world space unless a name says otherwise; "container space" is the tank's local frame without scale
-// (origin at the inner volume's centre); distances in metres.
+// Conventions: world space unless a name says otherwise; "container space" is the container's local frame without
+// scale; distances in metres. Box tanks (_ContainerType 0) have their origin at the inner volume's centre; lathed
+// containers (_ContainerType 1: cups, bottles) at the centre of the inner floor with the axis along +Y, liquid in
+// 0 ≤ y ≤ _LatheHeight inside the revolved radius profile.
 
 #ifndef ENHANCED_FISHTANKS_LIQUID_COMMON_INCLUDED
 #define ENHANCED_FISHTANKS_LIQUID_COMMON_INCLUDED
@@ -23,13 +25,19 @@ CBUFFER_START(UnityPerMaterial)
     float4 _SurfacePoint;       // xyz: a point on the rest surface plane (the fill level)
     float4 _SurfaceNormal;      // xyz: unit normal of the rest plane, pointing out of the liquid (world up)
     float4x4 _WorldToContainer; // world -> container space (rotation and translation only)
-    float4 _BoxHalfExtents;     // xyz: inner half size (m); w: 1 once the renderer has set the per-frame values
+    float4 _BoxHalfExtents;     // xyz: inner half size (m) (lathe: R_max, H/2, R_max); w: 1 once values are set
     float4 _ModesX;             // amplitudes (m) of the sloshing modes m = 1, 3, 5, 7 along the container's X axis
     float4 _ModesZ;             // amplitudes (m) of the sloshing modes n = 1, 3, 5, 7 along the container's Z axis
     half4 _WaterColor;          // rgb: body colour; a: maximum opacity
     half4 _SurfaceColor;        // rgb: surface tint; a: strength of the surface tint
     float _Absorption;          // σ, absorption coefficient (1/m)
     float _FresnelPower;        // exponent of the Schlick-style fresnel term
+    float4 _LatheProfile0;      // lathe inner radii (m) at 16 equally spaced heights, floor to top: samples 0-3
+    float4 _LatheProfile1;      // samples 4-7
+    float4 _LatheProfile2;      // samples 8-11
+    float4 _LatheProfile3;      // samples 12-15
+    float _LatheHeight;         // lathe inner height H (m)
+    float _ContainerType;       // 0 = box, 1 = lathe (a uniform branch: one draw never mixes the two)
 CBUFFER_END
 
 // Stand-in for "no intersection" in min() chains: far beyond any tank.
@@ -80,6 +88,70 @@ float3 ToContainerDirection(float3 directionWS)
     return mul((float3x3)_WorldToContainer, directionWS);
 }
 
+bool IsLathe()
+{
+    return _ContainerType > 0.5;
+}
+
+// Radius sample i (0..15) of the lathe profile, unpacked from the four float4 properties.
+float LatheProfileSample(int i)
+{
+    float4 block = i < 4 ? _LatheProfile0 : (i < 8 ? _LatheProfile1 : (i < 12 ? _LatheProfile2 : _LatheProfile3));
+    return block[i & 3];
+}
+
+// Lathe inner radius at height y (m), linearly interpolated between samples (mirrors LatheMath.RadiusAt).
+float LatheRadiusAt(float y)
+{
+    float t = saturate(y / max(_LatheHeight, 1e-4)) * 15.0;
+    int i = min((int)floor(t), 14);
+    return lerp(LatheProfileSample(i), LatheProfileSample(i + 1), t - i);
+}
+
+// Bessel function J₁(x): the rational and asymptotic approximations of Numerical Recipes (bessj1), the same formula
+// as SloshMath.BesselJ1. Large constants are fine in single precision: only their ratio matters.
+float BesselJ1(float x)
+{
+    float ax = abs(x);
+
+    // |x| < 8: rational approximation.
+    float y = x * x;
+    float a1 = x * (72362614232.0 + y * (-7895059235.0 + y * (242396853.1 + y * (-2972611.439 +
+               y * (15704.48260 + y * -30.16036606)))));
+    float a2 = 144725228442.0 + y * (2300535178.0 + y * (18583304.74 + y * (99447.43394 +
+               y * (376.9991397 + y))));
+    float small = a1 / a2;
+
+    // |x| ≥ 8: asymptotic form (evaluated with a safe argument; only selected when |x| ≥ 8).
+    float axSafe = max(ax, 8.0);
+    float z = 8.0 / axSafe;
+    float zz = z * z;
+    float xx = axSafe - 2.356194491;
+    float p = 1.0 + zz * (0.183105e-2 + zz * (-0.3516396496e-4 + zz * (0.2457520174e-5 + zz * -0.240337019e-6)));
+    float q = 0.04687499995 + zz * (-0.2002690873e-3 + zz * (0.8449199096e-5 + zz * (-0.88228987e-6 +
+              zz * 0.105787412e-6)));
+    float large = sqrt(0.636619772 / axSafe) * (cos(xx) * p - z * sin(xx) * q);
+    large = x < 0.0 ? -large : large;
+
+    return ax < 8.0 ? small : large;
+}
+
+// Roots ξₙ of J₁′ and the wall values J₁(ξₙ) of the four cylinder modes (see SloshMath.CylinderModeRoot).
+static const float4 LiquidCylinderRoots = float4(1.8412, 5.3314, 8.5363, 11.7060);
+static const float4 LiquidCylinderWallValues = float4(0.581865, -0.346126, 0.273300, -0.233304);
+
+// Surface height of the cylinder modes at a container point (lathe frame, axis at x = z = 0):
+//   η = Σ βₙ·J₁(ξₙr/R)/J₁(ξₙ)·x/r + Σ βₙ'·J₁(ξₙr/R)/J₁(ξₙ)·z/r   (Dodge 2000), r clamped to R.
+float LatheSurfaceOffset(float3 pointCS)
+{
+    float radius = max(_BoxHalfExtents.x, 1e-4);
+    // On the axis the shapes are zero (J₁(0) = 0); a tiny floor on r avoids dividing by zero there.
+    float r = max(length(pointCS.xz), 1e-6);
+    float4 kr = LiquidCylinderRoots * (min(r, radius) / radius);
+    float4 shape = float4(BesselJ1(kr.x), BesselJ1(kr.y), BesselJ1(kr.z), BesselJ1(kr.w)) / LiquidCylinderWallValues;
+    return (dot(_ModesX, shape) * pointCS.x + dot(_ModesZ, shape) * pointCS.z) / r;
+}
+
 // Mode numbers of the four simulated modes per axis (only odd modes respond to horizontal shaking).
 static const float4 LiquidModeNumbers = float4(1.0, 3.0, 5.0, 7.0);
 
@@ -96,10 +168,20 @@ float4 ModePhases(float coordinate, float halfLength)
 // Mirrors LiquidSlosh.SurfaceHeightOffset.
 float SurfaceOffset(float3 positionWS)
 {
-    float2 halfLength = max(_BoxHalfExtents.xz, 1e-4);
     float3 pointCS = ToContainerPoint(positionWS);
-    return dot(_ModesX, cos(ModePhases(pointCS.x, halfLength.x))) +
-           dot(_ModesZ, cos(ModePhases(pointCS.z, halfLength.y)));
+    float offset;
+    if (IsLathe())
+    {
+        offset = LatheSurfaceOffset(pointCS);
+    }
+    else
+    {
+        float2 halfLength = max(_BoxHalfExtents.xz, 1e-4);
+        offset = dot(_ModesX, cos(ModePhases(pointCS.x, halfLength.x))) +
+                 dot(_ModesZ, cos(ModePhases(pointCS.z, halfLength.y)));
+    }
+
+    return offset;
 }
 
 // Signed height of a point above the liquid's free surface (m): positive in the air, negative in the liquid.
@@ -129,6 +211,46 @@ bool BoxContains(float3 pointCS, float3 halfExtents)
     return all(abs(pointCS) <= halfExtents + 1e-4);
 }
 
+// True when a container-space point lies inside the container: the box, or (lathe) within the floor-to-top range
+// and inside the profile radius at its height. The lathe test is what keeps the surface out of a bottle's neck
+// walls and shoulder.
+bool ContainerContains(float3 pointCS)
+{
+    bool inside;
+    if (IsLathe())
+    {
+        inside = pointCS.y >= -1e-4 && pointCS.y <= _LatheHeight + 1e-4 &&
+                 length(pointCS.xz) <= LatheRadiusAt(pointCS.y) + 1e-4;
+    }
+    else
+    {
+        inside = BoxContains(pointCS, _BoxHalfExtents.xyz);
+    }
+
+    return inside;
+}
+
+// Distance along a ray from a point inside the container to where it leaves it. Box: slab method. Lathe: the
+// bounding cylinder (radius R_max) intersected with the floor/top slab — an over-estimate on a bottle's shoulder,
+// which only makes that region look slightly denser.
+float ContainerExitDistance(float3 originCS, float3 directionCS)
+{
+    if (!IsLathe())
+    {
+        return BoxExitDistance(originCS, directionCS, _BoxHalfExtents.xyz);
+    }
+
+    // Cylinder |o.xz + t·d.xz|² = R²: the larger root of a t² + 2b t + c = 0.
+    float radius = _BoxHalfExtents.x;
+    float a = dot(directionCS.xz, directionCS.xz);
+    float b = dot(originCS.xz, directionCS.xz);
+    float c = dot(originCS.xz, originCS.xz) - radius * radius;
+    float cylinderExit = a > 1e-8 ? (-b + sqrt(max(b * b - a * c, 0.0))) / a : LIQUID_NO_HIT;
+    float slabExit = directionCS.y > 1e-6 ? (_LatheHeight - originCS.y) / directionCS.y
+                   : (directionCS.y < -1e-6 ? -originCS.y / directionCS.y : LIQUID_NO_HIT);
+    return max(0.0, min(cylinderExit, slabExit));
+}
+
 // Normal of the sloshing surface at a point on it (world space, unit length).
 // Tilting the rest normal by the surface gradient: n' = normalize(n − x̂·∂η/∂x − ẑ·∂η/∂z), with
 // ∂η/∂x = −Σ βₘ·(mπ/L)·sin(mπ(x + L/2)/L), and x̂, ẑ the container's axes in world space (rows of the
@@ -138,8 +260,21 @@ float3 SurfaceNormalAt(float3 positionWS)
     float2 halfLength = max(_BoxHalfExtents.xz, 1e-4);
     float3 pointCS = ToContainerPoint(positionWS);
     float2 gradient;
-    gradient.x = -dot(_ModesX, LiquidModeNumbers * PI / (2.0 * halfLength.x) * sin(ModePhases(pointCS.x, halfLength.x)));
-    gradient.y = -dot(_ModesZ, LiquidModeNumbers * PI / (2.0 * halfLength.y) * sin(ModePhases(pointCS.z, halfLength.y)));
+    if (IsLathe())
+    {
+        // Central differences over ±1 mm: the Bessel shapes have no cheap closed-form gradient here.
+        const float delta = 0.001;
+        gradient.x = (LatheSurfaceOffset(pointCS + float3(delta, 0.0, 0.0)) -
+                      LatheSurfaceOffset(pointCS - float3(delta, 0.0, 0.0))) / (2.0 * delta);
+        gradient.y = (LatheSurfaceOffset(pointCS + float3(0.0, 0.0, delta)) -
+                      LatheSurfaceOffset(pointCS - float3(0.0, 0.0, delta))) / (2.0 * delta);
+    }
+    else
+    {
+        gradient.x = -dot(_ModesX, LiquidModeNumbers * PI / (2.0 * halfLength.x) * sin(ModePhases(pointCS.x, halfLength.x)));
+        gradient.y = -dot(_ModesZ, LiquidModeNumbers * PI / (2.0 * halfLength.y) * sin(ModePhases(pointCS.z, halfLength.y)));
+    }
+
     float3 axisXWS = _WorldToContainer[0].xyz;
     float3 axisZWS = _WorldToContainer[2].xyz;
     return normalize(_SurfaceNormal.xyz - axisXWS * gradient.x - axisZWS * gradient.y);

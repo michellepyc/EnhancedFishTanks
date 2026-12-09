@@ -15,7 +15,7 @@ namespace EnhancedFishtanks.Tests
     /// </summary>
     public class LiquidSloshTests
     {
-        // Oil-like viscosity: ζ ≈ 0.285, so the impulse response settles within a few seconds of test time.
+        // Vegetable-oil-like kinematic viscosity (m²/s).
         private const float OilViscosity = 9e-5f;
 
         private readonly List<GameObject> _created = new List<GameObject>();

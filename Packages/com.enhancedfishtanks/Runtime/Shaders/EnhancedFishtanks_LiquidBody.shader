@@ -14,6 +14,12 @@ Shader "EnhancedFishtanks/LiquidBody"
         [HideInInspector] _BoxHalfExtents ("Box Half Extents", Vector) = (0.5, 0.3, 0.25, 0)
         [HideInInspector] _ModesX ("Slosh Modes X", Vector) = (0, 0, 0, 0)
         [HideInInspector] _ModesZ ("Slosh Modes Z", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheProfile0 ("Lathe Profile 0", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheProfile1 ("Lathe Profile 1", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheProfile2 ("Lathe Profile 2", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheProfile3 ("Lathe Profile 3", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _LatheHeight ("Lathe Height", Float) = 0
+        [HideInInspector] _ContainerType ("Container Type", Float) = 0
     }
 
     SubShader
@@ -65,8 +71,7 @@ Shader "EnhancedFishtanks/LiquidBody"
                 //    - the distance to the far wall (the ray leaves the container),
                 //    - the distance to the nearest opaque object (fish, decorations, the room behind),
                 //    - the distance up to the surface, if the ray rises through it.
-                float thickness = BoxExitDistance(ToContainerPoint(fragmentWS), ToContainerDirection(rayWS),
-                    _BoxHalfExtents.xyz);
+                float thickness = ContainerExitDistance(ToContainerPoint(fragmentWS), ToContainerDirection(rayWS));
                 thickness = min(thickness, SceneDistanceAlongRay(screenUV, rayWS) - fragmentDistance);
                 thickness = min(thickness, DistanceToSurfaceFromBelow(fragmentWS, rayWS));
 

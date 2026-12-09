@@ -201,6 +201,122 @@ namespace EnhancedFishtanks
         }
 
         /// <summary>
+        /// ξₙ, the n-th root of J₁′ (index 0..3: 1.8412, 5.3314, 8.5363, 11.7060). Sets the n-th antisymmetric
+        /// sloshing mode of an upright circular cylinder: kₙ = ξₙ/R (Dodge 2000; Abramowitz &amp; Stegun table 9.5).
+        /// </summary>
+        public static float CylinderModeRoot(int index)
+        {
+            switch (index)
+            {
+                case 0: return 1.8412f;
+                case 1: return 5.3314f;
+                case 2: return 8.5363f;
+                default: return 11.7060f;
+            }
+        }
+
+        /// <summary>J₁(ξₙ) for the four simulated cylinder modes, used to normalise their shapes to ±1 at the wall.</summary>
+        public static float CylinderModeWallValue(int index)
+        {
+            switch (index)
+            {
+                case 0: return 0.581865f;
+                case 1: return -0.346126f;
+                case 2: return 0.273300f;
+                default: return -0.233304f;
+            }
+        }
+
+        /// <summary>Largest |J₁| anywhere (at x ≈ 1.8412); bounds the interior peaks of the normalised shapes.</summary>
+        public const float BesselJ1Maximum = 0.58187f;
+
+        /// <summary>Wavenumber kₙ = ξₙ/R (1/m) of cylinder mode n in a cylinder of radius R.</summary>
+        public static float CylinderModeWavenumber(float radius, int index)
+        {
+            return CylinderModeRoot(index) / Mathf.Max(radius, 1e-4f);
+        }
+
+        /// <summary>
+        /// Normalised shape of cylinder mode n along one horizontal axis, at container coordinates (a, b) with a
+        /// along that axis: ψₙ = J₁(kₙr)/J₁(ξₙ) · a/r, r = √(a² + b²) clamped to R. ±1 at the wall on the axis.
+        /// </summary>
+        /// <remarks>
+        /// The first antisymmetric modes of an upright cylinder are J₁(ξₙ r/R)·cosθ (Dodge 2000); along the other
+        /// horizontal axis the same function with sinθ, i.e. with the coordinates swapped.
+        /// </remarks>
+        public static float CylinderModeShape(float radius, int index, float along, float across)
+        {
+            float r = Mathf.Sqrt(along * along + across * across);
+            if (r < 1e-6f)
+            {
+                return 0f;
+            }
+
+            float clampedR = Mathf.Min(r, Mathf.Max(radius, 1e-4f));
+            float k = CylinderModeWavenumber(radius, index);
+            return BesselJ1(k * clampedR) / CylinderModeWallValue(index) * (along / r);
+        }
+
+        /// <summary>
+        /// Largest |ψₙ| anywhere in the cylinder: 1 for the first mode, more for higher modes whose inner crests
+        /// (|J₁| ≤ 0.58187) are taller than their wall value.
+        /// </summary>
+        public static float CylinderModeShapeMaximum(int index)
+        {
+            return Mathf.Max(1f, BesselJ1Maximum / Mathf.Abs(CylinderModeWallValue(index)));
+        }
+
+        /// <summary>
+        /// Forcing coefficient Qₙ of cylinder mode n (β̈ + 2ζωβ̇ + ω²β = Qₙ·a): −kₙ tanh(kₙh)·xₙ, where the
+        /// projection of x onto ψₙ is xₙ = 2R/(ξₙ² − 1) (from ∫r²J₁(kr)dr = r²J₂(kr)/k and J₂(ξₙ) = J₁(ξₙ)/ξₙ at roots
+        /// of J₁′). Dimensionless: Qₙ = −2ξₙ tanh(kₙh)/(ξₙ² − 1).
+        /// </summary>
+        public static float CylinderModeForcingCoefficient(float radius, int index, float depth)
+        {
+            float xi = CylinderModeRoot(index);
+            float k = CylinderModeWavenumber(radius, index);
+            return -2f * xi * Tanh(k * Mathf.Max(depth, MinimumDepth)) / (xi * xi - 1f);
+        }
+
+        /// <summary>
+        /// Contribution of a unit amplitude of cylinder mode n to the least-squares mean slope along its axis:
+        /// ∬x·ψₙ dA / ∬x² dA = (πR³/ξₙ²)/(πR⁴/4) = 4/(ξₙ² R).
+        /// </summary>
+        public static float CylinderModeMeanSlopeFactor(float radius, int index)
+        {
+            float xi = CylinderModeRoot(index);
+            return 4f / (xi * xi * Mathf.Max(radius, 1e-4f));
+        }
+
+        /// <summary>
+        /// Bessel function of the first kind of order one, J₁(x), by the rational and asymptotic approximations of
+        /// Press et al., Numerical Recipes (bessj1); absolute error about 1e-8. The liquid shaders use the same
+        /// formula.
+        /// </summary>
+        public static float BesselJ1(float x)
+        {
+            double ax = System.Math.Abs((double)x);
+            if (ax < 8.0)
+            {
+                double y = (double)x * x;
+                double a1 = x * (72362614232.0 + y * (-7895059235.0 + y * (242396853.1 + y * (-2972611.439 +
+                    y * (15704.48260 + y * -30.16036606)))));
+                double a2 = 144725228442.0 + y * (2300535178.0 + y * (18583304.74 + y * (99447.43394 +
+                    y * (376.9991397 + y))));
+                return (float)(a1 / a2);
+            }
+
+            double z = 8.0 / ax;
+            double zz = z * z;
+            double xx = ax - 2.356194491;
+            double p = 1.0 + zz * (0.183105e-2 + zz * (-0.3516396496e-4 + zz * (0.2457520174e-5 + zz * -0.240337019e-6)));
+            double q = 0.04687499995 + zz * (-0.2002690873e-3 + zz * (0.8449199096e-5 + zz * (-0.88228987e-6 +
+                zz * 0.105787412e-6)));
+            double answer = System.Math.Sqrt(0.636619772 / ax) * (System.Math.Cos(xx) * p - z * System.Math.Sin(xx) * q);
+            return (float)(x < 0f ? -answer : answer);
+        }
+
+        /// <summary>
         /// Envelope amplitude of an oscillating mode: √(β² + (β̇/ω)²). For β = A·cos(ωt) this equals A at every
         /// instant, so it measures how big the motion is without flickering through zero each swing.
         /// </summary>

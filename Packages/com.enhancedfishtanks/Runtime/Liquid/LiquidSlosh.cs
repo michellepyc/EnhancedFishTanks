@@ -16,9 +16,10 @@ namespace EnhancedFishtanks.Liquid
     /// <item>The rest surface point P is placed at the fill level between the container's lowest and highest
     /// points. This is not volume-preserving when the tank is tilted (exact for a box at 50 % by symmetry); see the
     /// write-up's limitations section.</item>
-    /// <item>The surface is a sum of linear sloshing modes along each of the tank's two horizontal axes:
-    /// η = Σ βₘ·ψₘ(x) + Σ βₙ·ψₙ(z), with the odd modes m = 1, 3, 5, 7 (the only ones horizontal shaking excites; see
-    /// <see cref="SloshMath"/>). Each mode is a damped oscillator with its own natural frequency from the
+    /// <item>The surface is a sum of linear sloshing modes along each of the container's two horizontal axes:
+    /// η = Σ βₘ·ψₘ(x) + Σ βₙ·ψₙ(z). A box tank uses its odd rectangular modes m = 1, 3, 5, 7; a lathed container
+    /// (cup, bottle) uses the first four antisymmetric cylinder modes J₁(ξₙr/R)·cosθ (and ·sinθ), with R its
+    /// largest radius. These are the only modes horizontal shaking excites (see <see cref="SloshMath"/>). Each mode is a damped oscillator with its own natural frequency from the
     /// dispersion relation ω² = g_eff·k·tanh(kh), driven by the tank's exact per-frame change in velocity. The
     /// effective gravity includes the tank's vertical acceleration, so lifting the tank stiffens the slosh and
     /// dropping it softens it.</item>
@@ -38,7 +39,6 @@ namespace EnhancedFishtanks.Liquid
     /// </remarks>
     [DefaultExecutionOrder(-100)]
     [DisallowMultipleComponent]
-    [RequireComponent(typeof(BoxTankVolume))]
     [RequireComponent(typeof(TankMotionState))]
     public sealed class LiquidSlosh : MonoBehaviour, IWaterSurface
     {
@@ -75,7 +75,10 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _maxSlopeDegrees = 20f;
 
+        // The container: exactly one of _box / _lathe is set (both are the same object as _volume).
+        private ITankVolume _volume;
         private BoxTankVolume _box;
+        private LatheTankVolume _lathe;
         private TankMotionState _motion;
         private bool _hasLoggedMissingReference;
         private bool _hasLoggedNonFinite;
@@ -149,11 +152,12 @@ namespace EnhancedFishtanks.Liquid
         public float DampingRatioZ { get; private set; }
 
         /// <summary>
-        /// Displayed amplitudes (m) of the X modes m = 1, 3, 5, 7, after the soft limits. Read by the renderer.
+        /// Displayed amplitudes (m) of the four X modes (box: m = 1, 3, 5, 7; lathe: cylinder modes n = 1..4), after
+        /// the soft limits. Read by the renderer.
         /// </summary>
         public Vector4 ModeAmplitudesX { get; private set; }
 
-        /// <summary>Displayed amplitudes (m) of the Z modes n = 1, 3, 5, 7, after the soft limits.</summary>
+        /// <summary>Displayed amplitudes (m) of the four Z modes, after the soft limits.</summary>
         public Vector4 ModeAmplitudesZ { get; private set; }
 
         /// <summary>Mean (best-fit) surface slope along the tank's X axis (dimensionless).</summary>
@@ -164,7 +168,7 @@ namespace EnhancedFishtanks.Liquid
 
         /// <summary>
         /// Upper bound on how far the displayed surface rises above (or sinks below) the rest level anywhere in
-        /// the tank (m): Σ|βₘ| + Σ|βₙ|. Kept below the headroom to the top and floor.
+        /// the container (m): Σ|βₘ|·max|ψₘ| + Σ|βₙ|·max|ψₙ|. Kept below the headroom to the top and floor.
         /// </summary>
         public float PeakSurfaceRise { get; private set; }
 
@@ -188,17 +192,30 @@ namespace EnhancedFishtanks.Liquid
         /// </summary>
         public float SurfaceHeightOffset(Vector3 worldPosition)
         {
-            if (_box == null)
+            if (_volume == null)
             {
                 return 0f;
             }
 
-            Transform tank = _box.transform;
-            Vector3 local = Quaternion.Inverse(tank.rotation) * (worldPosition - tank.position);
-            Vector3 size = _box.InnerSize;
+            Transform container = ContainerTransform;
+            Vector3 local = Quaternion.Inverse(container.rotation) * (worldPosition - container.position);
             Vector4 ax = ModeAmplitudesX;
             Vector4 az = ModeAmplitudesZ;
             float height = 0f;
+            if (_lathe != null)
+            {
+                // Cylinder modes about the container axis (x, z measured from it).
+                float radius = _lathe.MaxRadius;
+                for (int i = 0; i < ModeCount; i++)
+                {
+                    height += ax[i] * SloshMath.CylinderModeShape(radius, i, local.x, local.z) +
+                              az[i] * SloshMath.CylinderModeShape(radius, i, local.z, local.x);
+                }
+
+                return height;
+            }
+
+            Vector3 size = _box.InnerSize;
             for (int i = 0; i < ModeCount; i++)
             {
                 int m = SloshMath.ModeNumber(i);
@@ -216,7 +233,7 @@ namespace EnhancedFishtanks.Liquid
         {
             Array.Clear(_modesX, 0, ModeCount);
             Array.Clear(_modesZ, 0, ModeCount);
-            if (_box != null)
+            if (_volume != null)
             {
                 UpdateSurface(0f);
             }
@@ -224,14 +241,16 @@ namespace EnhancedFishtanks.Liquid
 
         private void Awake()
         {
-            _box = GetComponent<BoxTankVolume>();
+            _volume = GetComponent<ITankVolume>();
+            _box = _volume as BoxTankVolume;
+            _lathe = _volume as LatheTankVolume;
             _motion = GetComponent<TankMotionState>();
-            if (_box == null || _motion == null)
+            if ((_box == null && _lathe == null) || _motion == null)
             {
                 if (!_hasLoggedMissingReference)
                 {
-                    Debug.LogError("LiquidSlosh needs a BoxTankVolume and a TankMotionState on the same GameObject.",
-                        this);
+                    Debug.LogError("LiquidSlosh needs a BoxTankVolume or LatheTankVolume and a TankMotionState on the " +
+                                   "same GameObject.", this);
                     _hasLoggedMissingReference = true;
                 }
 
@@ -274,10 +293,8 @@ namespace EnhancedFishtanks.Liquid
         /// <summary>Places the surface and, for a positive time step, advances the slosh.</summary>
         private void UpdateSurface(float deltaTime)
         {
-            Transform tank = _box.transform;
-            Vector3 center = tank.position;
-            Quaternion rotation = tank.rotation;
-            float verticalHalfExtent = VolumeMath.BoxVerticalHalfExtent(rotation, _box.HalfExtents);
+            Quaternion rotation = ContainerTransform.rotation;
+            ContainerExtent(out Vector3 center, out float verticalHalfExtent);
 
             // P = container centre horizontally, at min + fill·(max − min) vertically.
             float height = VolumeMath.FillHeight(center.y, verticalHalfExtent, _fillLevel01);
@@ -292,29 +309,39 @@ namespace EnhancedFishtanks.Liquid
                 ? SloshMath.EffectiveGravity(Vector3.Dot(_motion.LinearAcceleration, Vector3.up))
                 : SloshMath.Gravity;
 
-            Vector3 innerSize = _box.InnerSize;
-            UpdateModeConstants(innerSize.x, innerSize.z, _frequencyX, _viscousDampingX, _forcingX);
-            UpdateModeConstants(innerSize.z, innerSize.x, _frequencyZ, _viscousDampingZ, _forcingZ);
+            float lengthX = AxisLength(true);
+            float lengthZ = AxisLength(false);
+            if (_lathe != null)
+            {
+                float radius = _lathe.MaxRadius;
+                UpdateCylinderModeConstants(radius, _frequencyX, _viscousDampingX, _forcingX);
+                UpdateCylinderModeConstants(radius, _frequencyZ, _viscousDampingZ, _forcingZ);
+            }
+            else
+            {
+                UpdateModeConstants(lengthX, lengthZ, _frequencyX, _viscousDampingX, _forcingX);
+                UpdateModeConstants(lengthZ, lengthX, _frequencyZ, _viscousDampingZ, _forcingZ);
+            }
 
             if (deltaTime > 0f)
             {
-                Advance(deltaTime, rotation, axisX, axisZ, innerSize);
+                Advance(deltaTime, rotation, axisX, axisZ, lengthX, lengthZ);
             }
 
             // Soft limits on the displayed surface (the simulated state is left untouched):
-            // - steepness: the slope bound Σ|βₘ|·mπ/L over both axes stays below tan(_maxSlopeDegrees);
-            // - headroom: the rise bound Σ|βₘ| + Σ|βₙ| stays below the gap from the fill level to the top and to
+            // - steepness: the slope bound Σ|βₘ|·max|ψₘ|·kₘ over both axes stays below tan(_maxSlopeDegrees);
+            // - headroom: the rise bound Σ|βₘ|·max|ψₘ| stays below the gap from the fill level to the top and to
             //   the floor, so the container never cuts the surface off.
             float riseX = 0f;
             float riseZ = 0f;
             float steepness = 0f;
             for (int i = 0; i < ModeCount; i++)
             {
-                int m = SloshMath.ModeNumber(i);
-                riseX += Mathf.Abs(_modesX[i].Amplitude);
-                riseZ += Mathf.Abs(_modesZ[i].Amplitude);
-                steepness += Mathf.Abs(_modesX[i].Amplitude) * SloshMath.ModeWavenumber(innerSize.x, m) +
-                             Mathf.Abs(_modesZ[i].Amplitude) * SloshMath.ModeWavenumber(innerSize.z, m);
+                float shapeMaximum = ShapeMaximum(i);
+                riseX += Mathf.Abs(_modesX[i].Amplitude) * shapeMaximum;
+                riseZ += Mathf.Abs(_modesZ[i].Amplitude) * shapeMaximum;
+                steepness += shapeMaximum * (Mathf.Abs(_modesX[i].Amplitude) * Wavenumber(lengthX, i) +
+                                             Mathf.Abs(_modesZ[i].Amplitude) * Wavenumber(lengthZ, i));
             }
 
             float headroom = Mathf.Min(center.y + verticalHalfExtent - height, height - (center.y - verticalHalfExtent));
@@ -328,12 +355,11 @@ namespace EnhancedFishtanks.Liquid
             float slopeZ = 0f;
             for (int i = 0; i < ModeCount; i++)
             {
-                int m = SloshMath.ModeNumber(i);
                 amplitudesX[i] = scale * _modesX[i].Amplitude;
                 amplitudesZ[i] = scale * _modesZ[i].Amplitude;
                 // Least-squares mean slope of the modal surface along each axis.
-                slopeX += amplitudesX[i] * SloshMath.ModeMeanSlopeFactor(innerSize.x, m);
-                slopeZ += amplitudesZ[i] * SloshMath.ModeMeanSlopeFactor(innerSize.z, m);
+                slopeX += amplitudesX[i] * MeanSlopeFactor(lengthX, i);
+                slopeZ += amplitudesZ[i] * MeanSlopeFactor(lengthZ, i);
             }
 
             // A positive slope rises towards +axis, so the normal leans the other way: n ∝ up − s_x·x̂_h − s_z·ẑ_h.
@@ -398,8 +424,88 @@ namespace EnhancedFishtanks.Liquid
             }
         }
 
+        /// <summary>
+        /// Natural frequency, physical viscous damping and forcing coefficient of the four cylinder modes along one
+        /// axis (both axes are identical for a lathed container).
+        /// </summary>
+        /// <remarks>
+        /// Viscous damping uses the Stephens correlation for the first mode for every mode (APPROXIMATION: no
+        /// published correlation for higher cylinder modes was used), plus the bulk term 2νk²/ω, which grows with k
+        /// and so damps the shorter modes harder.
+        /// </remarks>
+        private void UpdateCylinderModeConstants(float radius, float[] frequency, float[] viscousDamping,
+            float[] forcing)
+        {
+            float viscosity = KinematicViscosity;
+            float wallDamping = SloshMath.CylindricalViscousDamping(viscosity, radius, FillDepth);
+            for (int i = 0; i < ModeCount; i++)
+            {
+                float k = SloshMath.CylinderModeWavenumber(radius, i);
+                // ω² = g_eff·k·tanh(kh), k = ξₙ/R.
+                frequency[i] = SloshMath.ModeFrequency(EffectiveGravity, k, FillDepth);
+                viscousDamping[i] = wallDamping + SloshMath.BulkViscousDamping(viscosity, k, frequency[i]);
+                forcing[i] = SloshMath.CylinderModeForcingCoefficient(radius, i, FillDepth);
+            }
+        }
+
+        /// <summary>The container's transform (box or lathe).</summary>
+        private Transform ContainerTransform => _lathe != null ? _lathe.transform : _box.transform;
+
+        /// <summary>
+        /// World centre of the container's (bounding) shape and the half of its vertical extent: the box itself,
+        /// or a lathed container's bounding cylinder (centre half-way up its axis).
+        /// </summary>
+        private void ContainerExtent(out Vector3 center, out float verticalHalfExtent)
+        {
+            Transform container = ContainerTransform;
+            if (_lathe != null)
+            {
+                float height = _lathe.Height;
+                center = container.position + container.rotation * new Vector3(0f, 0.5f * height, 0f);
+                verticalHalfExtent = LatheMath.VerticalHalfExtent(container.rotation, height, _lathe.MaxRadius);
+                return;
+            }
+
+            center = container.position;
+            verticalHalfExtent = VolumeMath.BoxVerticalHalfExtent(container.rotation, _box.HalfExtents);
+        }
+
+        /// <summary>Length of the container along its X (or Z) axis: the box size, or a lathe's largest diameter.</summary>
+        private float AxisLength(bool alongX)
+        {
+            if (_lathe != null)
+            {
+                return 2f * _lathe.MaxRadius;
+            }
+
+            return alongX ? _box.InnerSize.x : _box.InnerSize.z;
+        }
+
+        /// <summary>Largest |ψ| of mode i (1 for box modes; more for higher cylinder modes).</summary>
+        private float ShapeMaximum(int index)
+        {
+            return _lathe != null ? SloshMath.CylinderModeShapeMaximum(index) : 1f;
+        }
+
+        /// <summary>Wavenumber of mode i along an axis of the given length.</summary>
+        private float Wavenumber(float axisLength, int index)
+        {
+            return _lathe != null
+                ? SloshMath.CylinderModeWavenumber(0.5f * axisLength, index)
+                : SloshMath.ModeWavenumber(axisLength, SloshMath.ModeNumber(index));
+        }
+
+        /// <summary>Contribution of a unit amplitude of mode i to the mean slope along an axis of the given length.</summary>
+        private float MeanSlopeFactor(float axisLength, int index)
+        {
+            return _lathe != null
+                ? SloshMath.CylinderModeMeanSlopeFactor(0.5f * axisLength, index)
+                : SloshMath.ModeMeanSlopeFactor(axisLength, SloshMath.ModeNumber(index));
+        }
+
         /// <summary>Integrates every mode over one frame from the tank's measured motion.</summary>
-        private void Advance(float deltaTime, Quaternion rotation, Vector3 axisX, Vector3 axisZ, Vector3 innerSize)
+        private void Advance(float deltaTime, Quaternion rotation, Vector3 axisX, Vector3 axisZ, float lengthX,
+            float lengthZ)
         {
             // Driving acceleration along each horizontal axis (m/s²): the exact velocity change measured this frame
             // spread over the frame, so no impulse is lost and no filter lag is added.
@@ -415,8 +521,8 @@ namespace EnhancedFishtanks.Liquid
             drivingX -= SloshMath.RotationCouplingAcceleration(_rotationCoupling, FillDepth, localAngularAcceleration.z);
             drivingZ += SloshMath.RotationCouplingAcceleration(_rotationCoupling, FillDepth, localAngularAcceleration.x);
 
-            DampingRatioX = AdvanceAxis(_modesX, _frequencyX, _viscousDampingX, _forcingX, innerSize.x, drivingX, deltaTime);
-            DampingRatioZ = AdvanceAxis(_modesZ, _frequencyZ, _viscousDampingZ, _forcingZ, innerSize.z, drivingZ, deltaTime);
+            DampingRatioX = AdvanceAxis(_modesX, _frequencyX, _viscousDampingX, _forcingX, lengthX, drivingX, deltaTime);
+            DampingRatioZ = AdvanceAxis(_modesZ, _frequencyZ, _viscousDampingZ, _forcingZ, lengthZ, drivingZ, deltaTime);
         }
 
         /// <summary>
@@ -500,21 +606,38 @@ namespace EnhancedFishtanks.Liquid
 
         private void OnDrawGizmosSelected()
         {
-            BoxTankVolume box = _box != null ? _box : GetComponent<BoxTankVolume>();
-            if (box == null)
+            if (_volume == null)
             {
-                return;
+                // Edit mode: look the container up for drawing only.
+                _box = GetComponent<BoxTankVolume>();
+                _lathe = GetComponent<LatheTankVolume>();
+                // Unity's "missing component" objects are not C# null, so compare with Unity's == null.
+                if (_lathe != null)
+                {
+                    _box = null;
+                    _volume = _lathe;
+                }
+                else if (_box != null)
+                {
+                    _lathe = null;
+                    _volume = _box;
+                }
+                else
+                {
+                    _box = null;
+                    _lathe = null;
+                    return;
+                }
             }
 
-            Vector3 center = box.transform.position;
-            float verticalHalfExtent = VolumeMath.BoxVerticalHalfExtent(box.transform.rotation, box.HalfExtents);
+            ContainerExtent(out Vector3 center, out float verticalHalfExtent);
             Vector3 point = Application.isPlaying
                 ? SurfacePoint
                 : new Vector3(center.x, VolumeMath.FillHeight(center.y, verticalHalfExtent, _fillLevel01), center.z);
             Vector3 normal = Application.isPlaying ? SurfaceNormal : Vector3.up;
 
-            // Cyan: the mean surface plane as a square sized to the tank's footprint.
-            float size = 2f * Mathf.Max(box.HalfExtents.x, box.HalfExtents.z);
+            // Cyan: the mean surface plane as a square sized to the container's footprint.
+            float size = Mathf.Max(AxisLength(true), AxisLength(false));
             Gizmos.color = new Color(0.2f, 0.9f, 1f, 0.8f);
             Gizmos.matrix = Matrix4x4.TRS(point, Quaternion.FromToRotation(Vector3.up, normal), Vector3.one);
             Gizmos.DrawWireCube(Vector3.zero, new Vector3(size, 0f, size));
@@ -530,16 +653,15 @@ namespace EnhancedFishtanks.Liquid
                 return;
             }
 
-            // Yellow: the actual modal surface profile along the tank's X axis through the centre.
+            // Yellow: the actual modal surface profile along the container's X axis through the centre.
             Gizmos.color = Color.yellow;
-            Transform tank = box.transform;
-            Vector3 axis = tank.rotation * Vector3.right;
+            Vector3 axis = ContainerTransform.rotation * Vector3.right;
             const int segments = 24;
             Vector3 previous = Vector3.zero;
             for (int i = 0; i <= segments; i++)
             {
-                float x = (i / (float)segments - 0.5f) * box.InnerSize.x;
-                Vector3 onPlane = new Vector3(tank.position.x, point.y, tank.position.z) +
+                float x = (i / (float)segments - 0.5f) * AxisLength(true);
+                Vector3 onPlane = new Vector3(center.x, point.y, center.z) +
                                   Vector3.ProjectOnPlane(axis, Vector3.up).normalized * x;
                 Vector3 sample = onPlane + Vector3.up * SurfaceHeightOffset(onPlane);
                 if (i > 0)

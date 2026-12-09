@@ -10,7 +10,9 @@ namespace EnhancedFishtanks.Liquid
     /// <para>
     /// Runs at execution order -50: after <see cref="LiquidSlosh"/> (-100) has placed the surface and before agents
     /// (default order) read anything. It reads the surface only through <see cref="IWaterSurface"/> and the
-    /// container through its <see cref="BoxTankVolume"/>, both found once with <c>GetComponentInParent</c>.
+    /// container through its <see cref="BoxTankVolume"/> or <see cref="LatheTankVolume"/>, all found once with
+    /// <c>GetComponentInParent</c>. Box and lathe containers share the same two shaders; a container-type property
+    /// switches the inside test and exit distance (a uniform branch, so no extra shader variants).
     /// </para>
     /// <para>
     /// Each renderer gets its own material instance, cloned once in <c>Awake</c> and destroyed in
@@ -29,6 +31,12 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int SurfaceNormalId = Shader.PropertyToID("_SurfaceNormal");
         private static readonly int WorldToContainerId = Shader.PropertyToID("_WorldToContainer");
         private static readonly int BoxHalfExtentsId = Shader.PropertyToID("_BoxHalfExtents");
+        private static readonly int ContainerTypeId = Shader.PropertyToID("_ContainerType");
+        private static readonly int LatheHeightId = Shader.PropertyToID("_LatheHeight");
+        private static readonly int LatheProfile0Id = Shader.PropertyToID("_LatheProfile0");
+        private static readonly int LatheProfile1Id = Shader.PropertyToID("_LatheProfile1");
+        private static readonly int LatheProfile2Id = Shader.PropertyToID("_LatheProfile2");
+        private static readonly int LatheProfile3Id = Shader.PropertyToID("_LatheProfile3");
         private static readonly int ModesXId = Shader.PropertyToID("_ModesX");
         private static readonly int ModesZId = Shader.PropertyToID("_ModesZ");
         private static readonly int WaterColorId = Shader.PropertyToID("_WaterColor");
@@ -44,7 +52,9 @@ namespace EnhancedFishtanks.Liquid
         private MeshRenderer _bodyRenderer;
 
         private IWaterSurface _surface;
+        // The container: exactly one of these is set.
         private BoxTankVolume _box;
+        private LatheTankVolume _lathe;
         private LiquidSlosh _slosh;
         private Material _surfaceMaterial;
         private Material _bodyMaterial;
@@ -63,7 +73,9 @@ namespace EnhancedFishtanks.Liquid
         private void Awake()
         {
             _surface = GetComponentInParent<IWaterSurface>();
-            _box = GetComponentInParent<BoxTankVolume>();
+            ITankVolume volume = GetComponentInParent<ITankVolume>();
+            _box = volume as BoxTankVolume;
+            _lathe = volume as LatheTankVolume;
             // Optional: supplies the liquid preset (colours, absorption). Without it the materials' own values stay.
             _slosh = GetComponentInParent<LiquidSlosh>();
 
@@ -72,7 +84,7 @@ namespace EnhancedFishtanks.Liquid
                 : _surfaceRenderer.sharedMaterial == null ? "a material on the Surface Renderer"
                 : _bodyRenderer.sharedMaterial == null ? "a material on the Body Renderer"
                 : _surface == null ? "an IWaterSurface (e.g. LiquidSlosh) on this object or a parent"
-                : _box == null ? "a BoxTankVolume on this object or a parent"
+                : _box == null && _lathe == null ? "a BoxTankVolume or LatheTankVolume on this object or a parent"
                 : null;
             if (missing != null)
             {
@@ -146,7 +158,7 @@ namespace EnhancedFishtanks.Liquid
             // Cheap reference/integer comparison every frame; the materials are only touched on change.
             ApplyPresetIfChanged();
 
-            Transform container = _box.transform;
+            Transform container = _lathe != null ? _lathe.transform : _box.transform;
             Vector3 containerPosition = container.position;
             Quaternion containerRotation = container.rotation;
 
@@ -201,14 +213,44 @@ namespace EnhancedFishtanks.Liquid
             // World -> container: undo the translation, then the rotation (no scale; see BoxTankVolume).
             Matrix4x4 worldToContainer = Matrix4x4.Rotate(Quaternion.Inverse(containerRotation)) *
                                          Matrix4x4.Translate(-containerPosition);
-            Vector3 half = _box.HalfExtents;
-            // w = 1 tells the shaders the values are set; until then they draw nothing.
-            Vector4 halfExtents = new Vector4(half.x, half.y, half.z, 1f);
+            // w = 1 tells the shaders the values are set; until then they draw nothing. A lathe sends its bounding
+            // cylinder (R_max, H/2, R_max) here, plus its packed profile below.
+            Vector4 halfExtents;
+            if (_lathe != null)
+            {
+                float radius = _lathe.MaxRadius;
+                halfExtents = new Vector4(radius, 0.5f * _lathe.Height, radius, 1f);
+            }
+            else
+            {
+                Vector3 half = _box.HalfExtents;
+                halfExtents = new Vector4(half.x, half.y, half.z, 1f);
+            }
             Vector4 surfacePoint = point;
             Vector4 surfaceNormal = normal.normalized;
 
             Apply(_surfaceMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, modesX, modesZ);
             Apply(_bodyMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, modesX, modesZ);
+            ApplyContainerShape(_surfaceMaterial);
+            ApplyContainerShape(_bodyMaterial);
+        }
+
+        /// <summary>Container type and, for a lathe, its height and packed radius profile.</summary>
+        private void ApplyContainerShape(Material material)
+        {
+            if (_lathe == null)
+            {
+                material.SetFloat(ContainerTypeId, 0f);
+                return;
+            }
+
+            _lathe.PackProfile(out Vector4 p0, out Vector4 p1, out Vector4 p2, out Vector4 p3);
+            material.SetFloat(ContainerTypeId, 1f);
+            material.SetFloat(LatheHeightId, _lathe.Height);
+            material.SetVector(LatheProfile0Id, p0);
+            material.SetVector(LatheProfile1Id, p1);
+            material.SetVector(LatheProfile2Id, p2);
+            material.SetVector(LatheProfile3Id, p3);
         }
 
         private static void Apply(Material material, Vector4 surfacePoint, Vector4 surfaceNormal,

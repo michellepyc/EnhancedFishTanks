@@ -13,11 +13,11 @@ MonoBehaviour:
   m_Name: Honey
   m_EditorClassIdentifier: 
   _kinematicViscosity: 0.002
-  _waterColor: {r: 0.85, g: 0.45, b: 0.06, a: 0.97}
+  _waterColor: {r: 0.92, g: 0.6, b: 0.12, a: 0.97}
   _surfaceColor: {r: 0.95, g: 0.7, b: 0.3, a: 0.5}
   _absorption: 25
-  _absorptionPerChannel: {x: 0.35, y: 0.9, z: 2.2}
-  _thicknessDarkening: 0.55
+  _absorptionPerChannel: {x: 0.4, y: 0.75, z: 1.9}
+  _thicknessDarkening: 0.4
   _rippleStrength: 1
   _foamColor: {r: 1, g: 0.9, b: 0.62, a: 0.75}
   _restFoam: 0

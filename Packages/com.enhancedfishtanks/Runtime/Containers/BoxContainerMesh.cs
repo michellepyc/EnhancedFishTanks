@@ -25,7 +25,7 @@ namespace EnhancedFishtanks.Containers
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(BoxTankVolume))]
-    public sealed class BoxContainerMesh : MonoBehaviour
+    public sealed class BoxContainerMesh : MonoBehaviour, IContainerMeshSource
     {
         /// <summary>Thinnest allowed glass wall (m). Thinner walls make the rim faces degenerate.</summary>
         public const float MinimumWallThickness = 0.0005f;
@@ -70,6 +70,18 @@ namespace EnhancedFishtanks.Containers
 
         /// <summary>Centre of the glass shell's outer box in tank space (lower than the origin by half the floor).</summary>
         public Vector3 OuterCenter => new Vector3(0f, -0.5f * _wallThickness, 0f);
+
+        /// <inheritdoc />
+        public Mesh CreateLiquidMesh()
+        {
+            return CreateLiquidMesh(InnerSize);
+        }
+
+        /// <inheritdoc />
+        public Mesh CreateGlassMesh()
+        {
+            return CreateGlassMesh(InnerSize, _wallThickness);
+        }
 
         /// <summary>Outer size of a shell around <paramref name="innerSize"/> with walls <paramref name="wall"/> thick.</summary>
         public static Vector3 OuterSizeFor(Vector3 innerSize, float wall)

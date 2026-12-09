@@ -33,9 +33,9 @@ namespace EnhancedFishtanks.Editor
                 }
                 else
                 {
-                    foreach (BoxContainerMesh container in selected.GetComponentsInChildren<BoxContainerMesh>(true))
+                    foreach (IContainerMeshSource container in selected.GetComponentsInChildren<IContainerMeshSource>(true))
                     {
-                        Bake(container, FolderForSceneObject(container));
+                        Bake(container, FolderForSceneObject((Component)container));
                         baked++;
                     }
                 }
@@ -51,7 +51,7 @@ namespace EnhancedFishtanks.Editor
         }
 
         /// <summary>
-        /// Bakes every <see cref="BoxContainerMesh"/> inside the prefab asset at <paramref name="prefabPath"/> and
+        /// Bakes every <see cref="IContainerMeshSource"/> (box or lathe container) inside the prefab asset at <paramref name="prefabPath"/> and
         /// saves the prefab. Returns how many containers were baked.
         /// </summary>
         public static int BakePrefabAsset(string prefabPath)
@@ -61,8 +61,8 @@ namespace EnhancedFishtanks.Editor
             GameObject contents = PrefabUtility.LoadPrefabContents(prefabPath);
             try
             {
-                BoxContainerMesh[] containers = contents.GetComponentsInChildren<BoxContainerMesh>(true);
-                foreach (BoxContainerMesh container in containers)
+                IContainerMeshSource[] containers = contents.GetComponentsInChildren<IContainerMeshSource>(true);
+                foreach (IContainerMeshSource container in containers)
                 {
                     Bake(container, folder, Path.GetFileNameWithoutExtension(prefabPath));
                 }
@@ -87,15 +87,13 @@ namespace EnhancedFishtanks.Editor
         /// <param name="container">The container to bake.</param>
         /// <param name="folder">Project-relative folder for the mesh assets; created if missing.</param>
         /// <param name="baseName">Asset name prefix; defaults to the container's GameObject name.</param>
-        public static void Bake(BoxContainerMesh container, string folder, string baseName = null)
+        public static void Bake(IContainerMeshSource container, string folder, string baseName = null)
         {
             EnsureFolder(folder);
-            baseName = string.IsNullOrEmpty(baseName) ? container.gameObject.name : baseName;
+            baseName = string.IsNullOrEmpty(baseName) ? ((Component)container).gameObject.name : baseName;
 
-            Mesh liquid = SaveMesh(BoxContainerMesh.CreateLiquidMesh(container.InnerSize),
-                $"{folder}/{baseName}_Liquid.asset");
-            Mesh glass = SaveMesh(BoxContainerMesh.CreateGlassMesh(container.InnerSize, container.WallThickness),
-                $"{folder}/{baseName}_Glass.asset");
+            Mesh liquid = SaveMesh(container.CreateLiquidMesh(), $"{folder}/{baseName}_Liquid.asset");
+            Mesh glass = SaveMesh(container.CreateGlassMesh(), $"{folder}/{baseName}_Glass.asset");
 
             foreach (MeshFilter filter in container.LiquidMeshFilters)
             {
@@ -168,23 +166,24 @@ namespace EnhancedFishtanks.Editor
     }
 
     /// <summary>
-    /// Inspector for <see cref="BoxContainerMesh"/> with a one-click bake button.
+    /// Shared inspector for container mesh generators: the default fields plus the outer size and a one-click bake
+    /// button.
     /// </summary>
-    [CustomEditor(typeof(BoxContainerMesh))]
-    public sealed class BoxContainerMeshEditor : UnityEditor.Editor
+    public abstract class ContainerMeshEditorBase : UnityEditor.Editor
     {
         public override void OnInspectorGUI()
         {
             DrawDefaultInspector();
 
-            var container = (BoxContainerMesh)target;
+            var container = (IContainerMeshSource)target;
+            var component = (Component)target;
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Outer size (m)", container.OuterSize.ToString("F3"));
 
             if (GUILayout.Button("Bake container meshes"))
             {
-                PrefabStage stage = PrefabStageUtility.GetPrefabStage(container.gameObject);
-                string assetPath = AssetDatabase.GetAssetPath(container.gameObject);
+                PrefabStage stage = PrefabStageUtility.GetPrefabStage(component.gameObject);
+                string assetPath = AssetDatabase.GetAssetPath(component.gameObject);
                 if (!string.IsNullOrEmpty(assetPath))
                 {
                     ContainerMeshBaker.BakePrefabAsset(assetPath);
@@ -198,7 +197,7 @@ namespace EnhancedFishtanks.Editor
                 }
                 else
                 {
-                    string scenePath = container.gameObject.scene.path;
+                    string scenePath = component.gameObject.scene.path;
                     string folder = Path.Combine(
                         string.IsNullOrEmpty(scenePath) ? "Assets" : Path.GetDirectoryName(scenePath) ?? "Assets",
                         "Meshes").Replace('\\', '/');
@@ -206,5 +205,17 @@ namespace EnhancedFishtanks.Editor
                 }
             }
         }
+    }
+
+    /// <summary>Inspector for <see cref="BoxContainerMesh"/>.</summary>
+    [CustomEditor(typeof(BoxContainerMesh))]
+    public sealed class BoxContainerMeshEditor : ContainerMeshEditorBase
+    {
+    }
+
+    /// <summary>Inspector for <see cref="LatheContainerMesh"/>.</summary>
+    [CustomEditor(typeof(LatheContainerMesh))]
+    public sealed class LatheContainerMeshEditor : ContainerMeshEditorBase
+    {
     }
 }

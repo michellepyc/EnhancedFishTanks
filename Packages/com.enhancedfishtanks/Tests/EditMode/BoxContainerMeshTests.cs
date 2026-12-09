@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using EnhancedFishtanks.Containers;
 using NUnit.Framework;
 using UnityEngine;
@@ -24,7 +23,7 @@ namespace EnhancedFishtanks.Tests
                 AssertVector(Vector3.zero, mesh.bounds.center);
                 AssertVector(InnerSize, mesh.bounds.size);
                 Assert.AreEqual(12, mesh.triangles.Length / 3);
-                AssertClosed(mesh);
+                MeshAssert.AssertClosed(mesh);
             }
             finally
             {
@@ -70,7 +69,7 @@ namespace EnhancedFishtanks.Tests
                 Assert.AreEqual(-0.5f * Wall, mesh.bounds.center.y, Tolerance);
                 // 5 outer + 5 inner + 4 rim quads.
                 Assert.AreEqual(28, mesh.triangles.Length / 3);
-                AssertClosed(mesh);
+                MeshAssert.AssertClosed(mesh);
             }
             finally
             {
@@ -124,43 +123,6 @@ namespace EnhancedFishtanks.Tests
             {
                 Object.DestroyImmediate(mesh);
             }
-        }
-
-        /// <summary>
-        /// Asserts the mesh is a closed (watertight) surface: after welding coincident vertices, every undirected
-        /// edge is shared by exactly two triangles, and they traverse it in opposite directions.
-        /// </summary>
-        private static void AssertClosed(Mesh mesh)
-        {
-            Vector3[] vertices = mesh.vertices;
-            int[] triangles = mesh.triangles;
-            var directedEdges = new Dictionary<(Vector3Int, Vector3Int), int>();
-
-            for (int t = 0; t < triangles.Length; t += 3)
-            {
-                for (int e = 0; e < 3; e++)
-                {
-                    Vector3Int from = Weld(vertices[triangles[t + e]]);
-                    Vector3Int to = Weld(vertices[triangles[t + (e + 1) % 3]]);
-                    directedEdges.TryGetValue((from, to), out int count);
-                    directedEdges[(from, to)] = count + 1;
-                }
-            }
-
-            // Triangulated quads add a diagonal per face; it is shared by the quad's two triangles in opposite
-            // directions, so the same rule covers it.
-            foreach (KeyValuePair<(Vector3Int, Vector3Int), int> edge in directedEdges)
-            {
-                Assert.AreEqual(1, edge.Value, $"edge {edge.Key} used more than once in the same direction");
-                Assert.IsTrue(directedEdges.ContainsKey((edge.Key.Item2, edge.Key.Item1)),
-                    $"edge {edge.Key} has no opposite: the mesh has a hole");
-            }
-        }
-
-        private static Vector3Int Weld(Vector3 position)
-        {
-            // Quantize to 0.1 mm so coincident vertices of neighbouring faces compare equal.
-            return Vector3Int.RoundToInt(position * 10000f);
         }
 
         private static void AssertVector(Vector3 expected, Vector3 actual)

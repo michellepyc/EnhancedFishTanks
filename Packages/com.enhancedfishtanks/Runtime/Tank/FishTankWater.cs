@@ -4,8 +4,9 @@ using UnityEngine;
 namespace EnhancedFishtanks.Tank
 {
     /// <summary>
-    /// One-stop water and wall queries for fish (boids), all in the tank's LOCAL space: where the walls are, how deep
-    /// a point is below the (sloshing) water surface, and ready-made "keep inside" and "steer away" helpers.
+    /// One-stop access to a tank for fish (boids): water and wall queries in the tank's LOCAL space (where the walls
+    /// are, how deep a point is below the sloshing water surface, ready-made "keep inside" and "steer away" helpers),
+    /// the tank's motion, and reading or changing how much liquid it holds.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -19,6 +20,11 @@ namespace EnhancedFishtanks.Tank
     /// nothing here is needed to use the tank, and nothing in the contract changes. With a <see cref="LiquidSlosh"/>
     /// the depth follows the actual waves (<see cref="LiquidSlosh.SurfaceHeightOffset"/>) rather than only the mean
     /// plane, and fish also stay above liquid that has lifted off the floor. Cosmetic ripples are not included.
+    /// </para>
+    /// <para>
+    /// The components behind it are exposed too (<see cref="Motion"/>, <see cref="Surface"/>, <see cref="Volume"/>,
+    /// <see cref="Liquid"/>), found once on first use, so they can be read from any script's <c>Awake</c>. One
+    /// <c>GetComponentInParent&lt;FishTankWater&gt;()</c> from a fish is enough to reach all of the tank.
     /// </para>
     /// </remarks>
     [DisallowMultipleComponent]
@@ -34,7 +40,84 @@ namespace EnhancedFishtanks.Tank
         private ITankVolume _volume;
         private IWaterSurface _surface;
         private LiquidSlosh _slosh;
+        private ITankMotionSource _motion;
+        private bool _hasFound;
         private bool _hasLoggedMissing;
+
+        /// <summary>How the tank is moving (velocity, acceleration, angular velocity, agitation), or null.</summary>
+        public ITankMotionSource Motion
+        {
+            get
+            {
+                Find();
+                return _motion;
+            }
+        }
+
+        /// <summary>The water surface (mean plane, fill level, signed depth), or null.</summary>
+        public IWaterSurface Surface
+        {
+            get
+            {
+                Find();
+                return _surface;
+            }
+        }
+
+        /// <summary>The tank's inner walls (signed distance, closest point, random point), or null.</summary>
+        public ITankVolume Volume
+        {
+            get
+            {
+                Find();
+                return _volume;
+            }
+        }
+
+        /// <summary>The liquid itself (slosh, volume, preset), or null if the surface is not a <see cref="LiquidSlosh"/>.</summary>
+        public LiquidSlosh Liquid
+        {
+            get
+            {
+                Find();
+                return _slosh;
+            }
+        }
+
+        /// <summary>
+        /// How full the tank is, 0–1, as the fill of the upright tank: it measures the amount of liquid, which tilting
+        /// keeps. Setting it changes the amount; the surface moves at the next update. Liquid above an opening of a
+        /// tilted tank pours out.
+        /// </summary>
+        public float FillLevel01
+        {
+            get => Surface != null ? _surface.FillLevel01 : 0f;
+            set
+            {
+                if (Liquid != null)
+                {
+                    _slosh.FillLevel01 = value;
+                }
+            }
+        }
+
+        /// <summary>Liquid in the tank (m³); 1 litre is 0.001 m³.</summary>
+        public float LiquidVolume => Liquid != null ? _slosh.LiquidVolume : 0f;
+
+        /// <summary>Liquid the tank holds when full (m³).</summary>
+        public float MaximumVolume => Liquid != null ? _slosh.MaximumVolume : 0f;
+
+        /// <summary>Adds <paramref name="volume"/> m³ of liquid, up to full; returns how much was added.</summary>
+        public float AddLiquid(float volume)
+        {
+            return Liquid != null ? _slosh.AddLiquid(volume) : 0f;
+        }
+
+        /// <summary>Removes <paramref name="volume"/> m³ of liquid, down to empty; returns how much was removed.</summary>
+        public float RemoveLiquid(float volume)
+        {
+            return Liquid != null ? _slosh.RemoveLiquid(volume) : 0f;
+        }
 
         /// <summary>The inner (water-holding) volume's bounds in local space: use it like a tank bounding box.</summary>
         public Bounds InnerBounds => IsReady() ? _volume.LocalBounds : new Bounds(Vector3.zero, Vector3.zero);
@@ -187,16 +270,29 @@ namespace EnhancedFishtanks.Tank
 
         private void Awake()
         {
+            IsReady();
+        }
+
+        /// <summary>Finds the tank's components once (on first use, so other scripts may ask in their Awake).</summary>
+        private void Find()
+        {
+            if (_hasFound)
+            {
+                return;
+            }
+
             _volume = GetComponent<ITankVolume>();
             _surface = GetComponent<IWaterSurface>();
             // Optional: the actual sloshing surface and lift-off; without it the mean plane is used.
             _slosh = GetComponent<LiquidSlosh>();
-            IsReady();
+            _motion = GetComponent<ITankMotionSource>();
+            _hasFound = true;
         }
 
         /// <summary>True once the tank volume and water surface are known; logs once if they are missing.</summary>
         private bool IsReady()
         {
+            Find();
             if (_volume != null && _surface != null)
             {
                 return true;

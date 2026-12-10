@@ -11,7 +11,7 @@ namespace EnhancedFishtanks.Tests
     /// <summary>
     /// Checks the fish-facing helper on a code-built tank (1.0 × 0.6 × 0.5 m, 80 % full, so the still surface is at
     /// local y = 0.18): depth, underwater test, keep-inside clamping with velocity bounce, steering directions and
-    /// spawn points, upright and tilted.
+    /// spawn points, upright and tilted, and the accessors to the tank's motion and liquid.
     /// </summary>
     public class FishTankWaterTests
     {
@@ -110,7 +110,36 @@ namespace EnhancedFishtanks.Tests
             Assert.IsTrue(water.IsUnderwater(position), "a clamped fish must be under water in a tilted tank too");
         }
 
-        private FishTankWater CreateTank(Quaternion rotation)
+        [UnityTest]
+        public IEnumerator Accessors_ReachTheWholeTank_AndChangeTheLiquid()
+        {
+            FishTankWater water = CreateTank(Quaternion.identity, activate: false);
+            // Found on first use, so a script's Awake can ask before the helper's own Awake has run.
+            Assert.AreSame(water.GetComponent<TankMotionState>(), water.Motion);
+            water.gameObject.SetActive(true);
+            Assert.AreSame(water.GetComponent<LiquidSlosh>(), water.Liquid);
+            Assert.AreSame(water.Liquid, water.Surface);
+            Assert.AreSame(water.GetComponent<BoxTankVolume>(), water.Volume);
+            yield return null;
+
+            // The 1.0 × 0.6 × 0.5 m tank holds 0.3 m³; 80 % full.
+            Assert.AreEqual(0.8f, water.FillLevel01, 1e-6f);
+            Assert.AreEqual(0.3f, water.MaximumVolume, 1e-6f);
+            Assert.AreEqual(0.24f, water.LiquidVolume, 1e-6f);
+
+            // Half full: the surface moves down to the centre at the next update.
+            water.FillLevel01 = 0.5f;
+            Assert.AreEqual(0.15f, water.LiquidVolume, 1e-6f);
+            yield return null;
+            Assert.AreEqual(0f, water.DepthBelowSurface(Vector3.zero), 1e-3f);
+
+            Assert.AreEqual(0.15f, water.AddLiquid(0.2f), 1e-6f, "only up to full");
+            Assert.AreEqual(1f, water.FillLevel01, 1e-6f);
+            Assert.AreEqual(0.3f, water.RemoveLiquid(0.5f), 1e-6f, "only down to empty");
+            Assert.AreEqual(0f, water.FillLevel01, 1e-6f);
+        }
+
+        private FishTankWater CreateTank(Quaternion rotation, bool activate = true)
         {
             // Built inactive so every component is present before Awake runs.
             var tank = new GameObject("FishTank");
@@ -121,7 +150,7 @@ namespace EnhancedFishtanks.Tests
             var slosh = tank.AddComponent<LiquidSlosh>();
             slosh.FillLevel01 = 0.8f;
             var water = tank.AddComponent<FishTankWater>();
-            tank.SetActive(true);
+            tank.SetActive(activate);
             return water;
         }
     }

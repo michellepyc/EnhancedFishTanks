@@ -467,8 +467,9 @@ namespace EnhancedFishtanks.Input
             _maxSubstep = Mathf.Clamp(_maxSubstep, 0.001f, 1f / 30f);
             // Zero would disable tilting; 5°/px would flip the tank with a twitch.
             _tiltDegreesPerPixel = Mathf.Clamp(_tiltDegreesPerPixel, 0.01f, 5f);
-            // Past about 85° the tank is on its side and the liquid model's assumptions no longer hold.
-            _maxTiltDegrees = Mathf.Clamp(_maxTiltDegrees, 0f, 85f);
+            // Up to 150°: far enough to pour a bottle out (the fill solve handles any orientation, and liquid above an
+            // opening pours out); turning a container fully upside down would make pitch and roll degenerate.
+            _maxTiltDegrees = Mathf.Clamp(_maxTiltDegrees, 0f, 150f);
             // Zero would make the arrow keys do nothing; past 360°/s a tap would spin the tank out of control.
             _keyTiltDegreesPerSecond = Mathf.Clamp(_keyTiltDegreesPerSecond, 1f, 360f);
             // A negative size would invert the clamp region.

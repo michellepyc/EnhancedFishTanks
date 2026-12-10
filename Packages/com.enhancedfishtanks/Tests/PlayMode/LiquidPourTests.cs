@@ -191,6 +191,46 @@ namespace EnhancedFishtanks.Tests
                 1e-3f * pour.PouredVolume, "volume is conserved");
         }
 
+        [UnityTest]
+        public IEnumerator CupSlidUnderAStream_CatchesIt_AndItsMovingWallStopsTheRest()
+        {
+            // A bottle turned over pours straight down beside a cup; the cup is then slid under the stream.
+            Quaternion tipped = Quaternion.Euler(0f, 0f, 150f);
+            Vector3 neck = new Vector3(0f, 0.3f, 0f);
+            (LiquidSlosh bottle, LiquidPour pour) = CreateLathe(neck - tipped * new Vector3(0f, BottleHeight, 0f), 0.65f,
+                BottleRadii(), BottleHeight);
+            bottle.transform.rotation = tipped;
+            (LiquidSlosh cup, _) = CreateLathe(new Vector3(0.3f, 0f, 0f), 0.2f, CupRadii(), CupHeight);
+            AddPickProxy(cup.gameObject, new Vector3(2f * CupRadius, CupHeight, 2f * CupRadius), 0.5f * CupHeight);
+            var cupVolume = cup.GetComponent<LatheTankVolume>();
+            ParticleSystem stream = pour.GetComponent<ParticleSystem>();
+            var particles = new ParticleSystem.Particle[2048];
+            yield return null;
+
+            for (int frame = 0; frame < 120; frame++)
+            {
+                // Nothing of the stream may be alive inside the cup: it went in through the mouth (and was added)
+                // or the sliding wall caught it (and it ran down the glass).
+                int count = stream.GetParticles(particles);
+                for (int i = 0; i < count; i++)
+                {
+                    Vector3 p = particles[i].position;
+                    bool alive = particles[i].remainingLifetime > 1e-3f;
+                    bool inside = cupVolume.LocalBounds.Contains(p - cup.transform.position) &&
+                                  cupVolume.SignedDistanceToWall(p, out _) > 0.002f;
+                    Assert.IsFalse(alive && inside, $"a stream particle is inside the cup at {p} (frame {frame})");
+                }
+
+                // Slide 2 cm per frame (1.2 m/s) from 30 cm away until the cup is under the neck.
+                Vector3 position = cup.transform.position;
+                position.x = Mathf.Max(position.x - 0.02f, 0f);
+                cup.transform.position = position;
+                yield return null;
+            }
+
+            Assert.That(pour.DeliveredVolume, Is.GreaterThan(0f), "the cup must catch the stream once under it");
+        }
+
         private static float[] CupRadii()
         {
             var radii = new float[LatheProfile.SampleCount];

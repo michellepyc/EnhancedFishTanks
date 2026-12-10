@@ -109,6 +109,14 @@ namespace EnhancedFishtanks.Liquid
         private BoxTankVolume _box;
         private LatheTankVolume _lathe;
         private TankMotionState _motion;
+
+        // Optional companions found once: the container's openings and its pouring component (either may be null).
+        private ITankOpenings _openings;
+        private LiquidPour _pour;
+
+        // The container pose seen by the latest update, becoming the previous pose at the next one.
+        private Vector3 _seenPosition;
+        private Quaternion _seenRotation = Quaternion.identity;
         private bool _hasLoggedMissingReference;
         private bool _hasLoggedNonFinite;
 
@@ -160,6 +168,25 @@ namespace EnhancedFishtanks.Liquid
         /// surface oscillates about the level plane through this point.
         /// </summary>
         public Vector3 SurfacePoint { get; private set; }
+
+        /// <summary>The container's inner volume (the same object as its box or lathe volume).</summary>
+        public ITankVolume Volume => _volume;
+
+        /// <summary>The container's openings, or null if its volume does not describe any.</summary>
+        public ITankOpenings Openings => _openings;
+
+        /// <summary>The container's pouring component (on a child), or null.</summary>
+        public LiquidPour Pour => _pour;
+
+        /// <summary>
+        /// The container's position one update ago (world). With <see cref="PreviousRotation"/>, lets particle checks
+        /// see a moving wall sweep past a particle: a step's start is taken in the previous pose, its end in the
+        /// current one. Equal to the current pose after a reset.
+        /// </summary>
+        public Vector3 PreviousPosition { get; private set; }
+
+        /// <summary>The container's rotation one update ago (see <see cref="PreviousPosition"/>).</summary>
+        public Quaternion PreviousRotation { get; private set; } = Quaternion.identity;
 
         /// <summary>Unit normal of the mean (best-fit) surface plane, pointing out of the liquid (world space).</summary>
         public Vector3 SurfaceNormal => SurfacePlane.normal;
@@ -438,6 +465,8 @@ namespace EnhancedFishtanks.Liquid
             _lift = default;
             if (_volume != null)
             {
+                // A teleport is not a motion: no wall swept anywhere.
+                ForgetPreviousPose();
                 UpdateSurface(0f);
             }
 
@@ -463,8 +492,13 @@ namespace EnhancedFishtanks.Liquid
                 return;
             }
 
+            // Optional companions; both built-in tank volumes describe their openings.
+            _openings = _volume as ITankOpenings;
+            _pour = GetComponentInChildren<LiquidPour>(true);
+
             // Valid from the first frame, before any Update has run.
             _liquid.SetFill01(_fillLevel01);
+            ForgetPreviousPose();
             UpdateSurface(0f);
         }
 
@@ -492,6 +526,11 @@ namespace EnhancedFishtanks.Liquid
         private void Update()
         {
             float deltaTime = Time.deltaTime;
+            Transform container = ContainerTransform;
+            PreviousPosition = _seenPosition;
+            PreviousRotation = _seenRotation;
+            _seenPosition = container.position;
+            _seenRotation = container.rotation;
             UpdateSurface(deltaTime > 0f ? deltaTime : 0f);
             SurfaceUpdated?.Invoke(this);
         }
@@ -744,6 +783,16 @@ namespace EnhancedFishtanks.Liquid
             return _lathe != null
                 ? SloshMath.CylinderAxisymmetricRoot(index) / Mathf.Max(0.5f * axisLength, 1e-4f)
                 : SloshMath.ModeWavenumber(axisLength, SloshMath.EvenModeNumber(index));
+        }
+
+        /// <summary>Makes the current pose the previous one too (no motion since).</summary>
+        private void ForgetPreviousPose()
+        {
+            Transform container = ContainerTransform;
+            _seenPosition = container.position;
+            _seenRotation = container.rotation;
+            PreviousPosition = _seenPosition;
+            PreviousRotation = _seenRotation;
         }
 
         /// <summary>The container's inner shape for the solvers (a lathe's radius samples copied, not allocated).</summary>

@@ -71,13 +71,7 @@ namespace EnhancedFishtanks.Liquid
         private ParticleSystem _system;
         private ParticleSystem.Particle[] _particles;
         private LiquidSlosh _slosh;
-        private ITankVolume _volume;
-        private ITankOpenings _openings;
-        private Transform _container;
         private ContainerCrossing _crossing;
-        private Vector3 _previousPosition;
-        private Quaternion _previousRotation;
-        private bool _hasPreviousPose;
         private ITankMotionSource _motion;
         private System.Random _random;
         private readonly float[] _previousRise = new float[EdgeSamples];
@@ -93,14 +87,13 @@ namespace EnhancedFishtanks.Liquid
         {
             _system = GetComponent<ParticleSystem>();
             _slosh = GetComponentInParent<LiquidSlosh>();
-            _volume = GetComponentInParent<ITankVolume>();
             // Optional: droplets inherit the container's velocity when it is known.
             _motion = GetComponentInParent<ITankMotionSource>();
-            if (_slosh == null || _volume == null)
+            if (_slosh == null)
             {
                 if (!_hasLoggedMissing)
                 {
-                    Debug.LogError("LiquidSplash needs a LiquidSlosh and a tank volume on a parent; no spray.", this);
+                    Debug.LogError("LiquidSplash needs a LiquidSlosh (with its tank volume) on a parent; no spray.", this);
                     _hasLoggedMissing = true;
                 }
 
@@ -108,9 +101,6 @@ namespace EnhancedFishtanks.Liquid
                 return;
             }
 
-            // Optional: without known openings droplets are not stopped by the glass.
-            _openings = GetComponentInParent<ITankOpenings>();
-            _container = ((Component)_volume).transform;
             _crossing = new ContainerCrossing();
             _random = new System.Random(_seed);
             _particles = new ParticleSystem.Particle[_maxDroplets];
@@ -143,9 +133,8 @@ namespace EnhancedFishtanks.Liquid
 
         private void HandleReset(LiquidSlosh slosh)
         {
-            // A teleport is not a wave: forget the previous edge heights, and the pose the walls moved from.
+            // A teleport is not a wave: forget the previous edge heights.
             _hasPreviousRise = false;
-            _hasPreviousPose = false;
         }
 
         /// <summary>World-space simulation with gravity, manual emission only, stretched billboards.</summary>
@@ -246,7 +235,6 @@ namespace EnhancedFishtanks.Liquid
             int count = _system.GetParticles(_particles);
             if (count == 0)
             {
-                RememberPose();
                 return;
             }
 
@@ -254,22 +242,18 @@ namespace EnhancedFishtanks.Liquid
             float surfaceHeight = _slosh.SurfacePoint.y;
             float deltaTime = Mathf.Max(Time.deltaTime, 1e-4f);
             FindOtherContainers(count);
-            Quaternion toLocal = Quaternion.Inverse(_container.rotation);
-            // The step's start in the pose the walls had then: a shoved container's wall sweeps into the droplets.
-            Vector3 previousPosition = _hasPreviousPose ? _previousPosition : _container.position;
-            Quaternion toPreviousLocal = Quaternion.Inverse(_hasPreviousPose ? _previousRotation : _container.rotation);
+            Transform container = _slosh.transform;
+            Quaternion toLocal = Quaternion.Inverse(container.rotation);
             for (int i = 0; i < count; i++)
             {
                 ParticleSystem.Particle particle = _particles[i];
                 Vector3 position = particle.position;
                 Vector3 before = position - particle.velocity * deltaTime;
-                Vector3 localNow = toLocal * (position - _container.position);
                 bool falling = particle.velocity.y < 0f;
-                bool inside = ContainerCrossing.IsInside(_volume, _container, localNow);
+                bool inside = ContainerCrossing.IsInside(_slosh, toLocal * (position - container.position));
                 bool inLiquid = position.y < surfaceHeight + _slosh.SurfaceHeightOffset(position);
-                bool hitGlass = _openings != null &&
-                                ContainerCrossing.CrossLocal(_openings, _volume, toPreviousLocal * (before - previousPosition),
-                                    localNow) == CrossingKind.HitGlass;
+                // Spray leaves its own container only through an opening (a moving wall sweeps into droplets too).
+                bool hitGlass = ContainerCrossing.Cross(_slosh, before, position) == CrossingKind.HitGlass;
                 if ((falling && inside && inLiquid) || position.y < lowest || hitGlass || IntoOtherContainer(before, position))
                 {
                     // Back in the liquid, on the glass, in another container, or long gone: remove it.
@@ -279,14 +263,6 @@ namespace EnhancedFishtanks.Liquid
             }
 
             _system.SetParticles(_particles, count);
-            RememberPose();
-        }
-
-        private void RememberPose()
-        {
-            _previousPosition = _container.position;
-            _previousRotation = _container.rotation;
-            _hasPreviousPose = true;
         }
 
         /// <summary>Finds the other containers near the droplets (their bounds, grown a little).</summary>
@@ -308,7 +284,7 @@ namespace EnhancedFishtanks.Liquid
         {
             for (int r = 0; r < _crossing.Count; r++)
             {
-                CrossingKind kind = _crossing.Cross(r, before, now);
+                CrossingKind kind = ContainerCrossing.Cross(_crossing.Found(r), before, now);
                 if (kind == CrossingKind.EnteredThroughOpening || kind == CrossingKind.HitGlass)
                 {
                     return true;

@@ -401,13 +401,14 @@ namespace EnhancedFishtanks.Liquid
                 bool gone = false;
                 for (int r = 0; r < _crossing.Count && !gone; r++)
                 {
-                    switch (_crossing.Cross(r, before, now))
+                    LiquidSlosh receiver = _crossing.Found(r);
+                    switch (ContainerCrossing.Cross(receiver, before, now))
                     {
                         case CrossingKind.EnteredThroughOpening:
                             // Whatever does not fit overflows the receiver's rim (or is lost if it cannot pour).
-                            float taken = _crossing.Slosh(r).AddLiquid(volume);
+                            float taken = receiver.AddLiquid(volume);
                             float surplus = volume - taken;
-                            LiquidPour receiverPour = _crossing.Pour(r);
+                            LiquidPour receiverPour = receiver.Pour;
                             if (surplus > 0f && receiverPour != null && receiverPour.isActiveAndEnabled)
                             {
                                 receiverPour.AcceptOverflow(surplus);

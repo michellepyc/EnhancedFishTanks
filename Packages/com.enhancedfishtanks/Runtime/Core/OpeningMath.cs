@@ -27,6 +27,14 @@ namespace EnhancedFishtanks
         public const float PourHalfViscosity = 2e-4f;
 
         /// <summary>
+        /// Height (m) of liquid that surface tension holds above a rim without pouring (APPROXIMATE: a glass can be
+        /// filled 2–3 mm above its rim before it runs over, of the order of water's capillary length √(σ/ρg) ≈ 2.7 mm).
+        /// Pouring stops once the head falls to it. Without it the weir's flow, which falls as h^1.5 while the spilling
+        /// chord of a round lip narrows too, keeps a stream trickling on for tens of seconds.
+        /// </summary>
+        public const float HeldFilm = 0.002f;
+
+        /// <summary>
         /// Air must enter through a submerged opening while liquid leaves it: about half the free orifice flow
         /// (APPROXIMATE; a glugging bottle empties at roughly half the rate of a vented one).
         /// </summary>

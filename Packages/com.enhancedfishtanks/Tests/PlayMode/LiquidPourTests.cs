@@ -72,6 +72,7 @@ namespace EnhancedFishtanks.Tests
             // Tip it to 60° over a second, then hold it there while it pours.
             const float angle = 60f;
             float previous = start;
+            int lastPouringFrame = -1;
             for (int frame = 0; frame < 420; frame++)
             {
                 float tilt = Mathf.Min(frame / 60f, 1f) * angle;
@@ -79,7 +80,13 @@ namespace EnhancedFishtanks.Tests
                 yield return null;
                 Assert.That(slosh.LiquidVolume, Is.LessThanOrEqualTo(previous + 1e-9f), "pouring never adds liquid");
                 previous = slosh.LiquidVolume;
+                if (pour.IsPouring)
+                {
+                    lastPouringFrame = frame;
+                }
             }
+
+            Assert.That(lastPouringFrame, Is.LessThan(360), "pouring stops cleanly at the held film, not a trickle");
 
             // What a cup holds at 60°: everything below the lowest point of its rim.
             Vector3 upLocal = Quaternion.Inverse(Quaternion.Euler(0f, 0f, angle)) * Vector3.up;
@@ -88,11 +95,11 @@ namespace EnhancedFishtanks.Tests
             float rimLevel = Vector3.Dot(OpeningMath.LowestEdgePoint(mouth, upLocal), upLocal);
             float holds = (float)FillMath.LatheVolumeBelow(CupRadii(), CupHeight, upLocal, rimLevel);
 
-            // Over an edge the flow falls as h^1.5 (and the spilling chord of a round rim narrows too), so the last
-            // fraction of a millimetre drains very slowly: allow 1 mm of head over the tilted surface's area.
+            // Surface tension holds a film of OpeningMath.HeldFilm on the rim: up to that head over the tilted
+            // surface's area stays (and a little more while the surface still sways).
             float surfaceArea = Mathf.PI * CupRadius * CupRadius / Mathf.Cos(angle * Mathf.Deg2Rad);
             Assert.That(pour.PouredVolume, Is.GreaterThan(0.1f * start), "a cup tipped to 60° must pour");
-            Assert.That(slosh.LiquidVolume, Is.LessThanOrEqualTo(holds + 0.001f * surfaceArea),
+            Assert.That(slosh.LiquidVolume, Is.LessThanOrEqualTo(holds + 1.2f * OpeningMath.HeldFilm * surfaceArea),
                 "kept more than fits below the rim");
             Assert.That(slosh.LiquidVolume, Is.GreaterThan(0.85f * holds), "poured out more than spills over the rim");
             Assert.AreEqual(start - slosh.LiquidVolume, pour.PouredVolume, 1e-3f * start, "volume bookkeeping");

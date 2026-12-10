@@ -17,7 +17,7 @@ namespace EnhancedFishtanks.Liquid
     /// <para>
     /// Each frame, for each opening, the head h is the height of the sloshing surface above the opening's lowest edge
     /// point (<see cref="OpeningMath.LowestEdgePoint"/>), so waves spill over the rim in bursts. With h above
-    /// <see cref="MinimumHead"/> liquid leaves at <see cref="OpeningMath.PourRate"/> (a weir over the edge, a
+    /// <see cref="OpeningMath.HeldFilm"/> (what surface tension holds on the rim) liquid leaves at <see cref="OpeningMath.PourRate"/> (a weir over the edge, a
     /// glugging orifice once the opening is under the surface, slower for viscous liquids), never more in one step
     /// than lies above the edge (<see cref="LiquidSlosh.LiquidAbove"/>), so a big opening cannot overshoot it.
     /// </para>
@@ -34,9 +34,6 @@ namespace EnhancedFishtanks.Liquid
     [RequireComponent(typeof(ParticleSystem))]
     public sealed class LiquidPour : MonoBehaviour
     {
-        /// <summary>Heads (m) at or below this do not pour: a film too thin to break over the rim.</summary>
-        public const float MinimumHead = 2e-4f;
-
         // The stream's particles live at most this long (s); the floor normally ends them sooner.
         private const float StreamLifetime = 3f;
 
@@ -189,7 +186,7 @@ namespace EnhancedFishtanks.Liquid
                 Vector3 lip = _container.TransformPoint(lipLocal);
                 float wave = _slosh.SurfaceHeightOffset(lip);
                 float head = surfaceHeight + wave - lip.y;
-                if (head <= MinimumHead)
+                if (head <= OpeningMath.HeldFilm)
                 {
                     continue;
                 }

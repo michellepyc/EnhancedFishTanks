@@ -50,10 +50,6 @@ namespace EnhancedFishtanks.Liquid
         // Heads below this (m) do not pour: a film too thin to break over the rim.
         private const float MinimumHead = 2e-4f;
 
-        // Air must enter through a submerged opening while liquid leaves it: about half the free orifice flow
-        // (APPROXIMATE; a glugging bottle empties at roughly half the rate of a vented one).
-        private const float SubmergedAirFactor = 0.5f;
-
         // Fraction of √(2gh) the liquid has as it leaves the edge (a weir's nappe leaves at about the critical speed).
         private const float ExitSpeedFactor = 0.6f;
 
@@ -219,7 +215,6 @@ namespace EnhancedFishtanks.Liquid
             }
 
             float surfaceHeight = _slosh.SurfacePoint.y;
-            float flowFactor = OpeningMath.ViscousPourFactor(_slosh.KinematicViscosity);
             Vector4 frame = _slosh.SurfaceFrame;
             // The volume between the surface and an edge h below it is about h times the surface area; never take
             // more than that in one step, so a big opening cannot overshoot the edge.
@@ -236,7 +231,7 @@ namespace EnhancedFishtanks.Liquid
                     continue;
                 }
 
-                float flow = Flow(opening, upLocal, head, surfaceHeight) * flowFactor;
+                float flow = Flow(opening, upLocal, head, surfaceHeight);
                 float removed = _slosh.RemoveLiquid(Mathf.Min(flow * deltaTime, head * surfaceArea));
                 if (removed <= 0f)
                 {
@@ -315,21 +310,16 @@ namespace EnhancedFishtanks.Liquid
             return due;
         }
 
-        /// <summary>Flow (m³/s) through one opening with the given head, before the viscosity factor.</summary>
+        /// <summary>
+        /// Flow (m³/s) through one opening with the given head (<see cref="OpeningMath.PourRate"/>): submerged once
+        /// even its highest edge point is under the sloshing surface.
+        /// </summary>
         private float Flow(in ContainerOpening opening, Vector3 upLocal, float head, float surfaceHeight)
         {
-            float area = opening.Area;
-            // The whole opening passing liquid at √(2gh) is the most any edge can deliver.
-            float limit = OpeningMath.OrificeFlow(area, head);
             Vector3 highest = _container.TransformPoint(OpeningMath.LowestEdgePoint(opening, -upLocal));
-            if (surfaceHeight + _slosh.SurfaceHeightOffset(highest) > highest.y)
-            {
-                // Entirely under the surface: an orifice at the depth of its centre, with air bubbling back in.
-                float depth = surfaceHeight - _container.TransformPoint(opening.Centre).y;
-                return SubmergedAirFactor * Mathf.Min(OpeningMath.OrificeFlow(area, depth), limit);
-            }
-
-            return Mathf.Min(OpeningMath.WeirFlow(head, OpeningMath.SpillWidth(opening, upLocal, head)), limit);
+            bool submerged = surfaceHeight + _slosh.SurfaceHeightOffset(highest) > highest.y;
+            float centreDepth = surfaceHeight - _container.TransformPoint(opening.Centre).y;
+            return OpeningMath.PourRate(opening, upLocal, head, submerged, centreDepth, _slosh.KinematicViscosity);
         }
 
         /// <summary>

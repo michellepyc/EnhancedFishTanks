@@ -95,6 +95,26 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
+        public void PourRate_IsTheWeirOverAnEdge_TheHalvedOrificeWhenSubmerged_AndSlowerWhenViscous()
+        {
+            ContainerOpening neck = ContainerOpening.Circle(Vector3.zero, Vector3.up, Vector3.right, Vector3.forward, 0.012f);
+            Vector3 onItsSide = Quaternion.Inverse(Quaternion.Euler(0f, 0f, 90f)) * Vector3.up;
+            const float water = 1e-6f;
+            float weir = Mathf.Min(OpeningMath.WeirFlow(0.005f, OpeningMath.SpillWidth(neck, onItsSide, 0.005f)),
+                OpeningMath.OrificeFlow(neck.Area, 0.005f));
+            Assert.AreEqual(weir * OpeningMath.ViscousPourFactor(water),
+                OpeningMath.PourRate(neck, onItsSide, 0.005f, false, 0f, water), 1e-10f);
+
+            float glug = 0.5f * Mathf.Min(OpeningMath.OrificeFlow(neck.Area, 0.1f), OpeningMath.OrificeFlow(neck.Area, 0.11f));
+            Assert.AreEqual(glug * OpeningMath.ViscousPourFactor(water),
+                OpeningMath.PourRate(neck, -Vector3.up, 0.11f, true, 0.1f, water), 1e-10f);
+
+            Assert.AreEqual(0f, OpeningMath.PourRate(neck, onItsSide, 0f, false, 0f, water));
+            Assert.That(OpeningMath.PourRate(neck, onItsSide, 0.005f, false, 0f, 2e-3f),
+                Is.LessThan(0.1f * OpeningMath.PourRate(neck, onItsSide, 0.005f, false, 0f, water)), "honey trickles");
+        }
+
+        [Test]
         public void ViscousPourFactor_LetsWaterPour_AndHoneyTrickle()
         {
             Assert.That(OpeningMath.ViscousPourFactor(1e-6f), Is.GreaterThan(0.99f));

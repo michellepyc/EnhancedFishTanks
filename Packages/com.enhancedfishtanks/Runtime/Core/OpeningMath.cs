@@ -26,6 +26,12 @@ namespace EnhancedFishtanks
         /// <summary>Kinematic viscosity (m²/s) at which pouring is halved (APPROXIMATE).</summary>
         public const float PourHalfViscosity = 2e-4f;
 
+        /// <summary>
+        /// Air must enter through a submerged opening while liquid leaves it: about half the free orifice flow
+        /// (APPROXIMATE; a glugging bottle empties at roughly half the rate of a vented one).
+        /// </summary>
+        public const float SubmergedAirFactor = 0.5f;
+
         /// <summary>Number of open faces in <paramref name="faces"/>.</summary>
         public static int FaceCount(BoxFaces faces)
         {
@@ -212,6 +218,29 @@ namespace EnhancedFishtanks
         public static float ViscousPourFactor(float kinematicViscosity)
         {
             return 1f / (1f + Mathf.Max(kinematicViscosity, 0f) / PourHalfViscosity);
+        }
+
+        /// <summary>
+        /// Flow (m³/s) out of an opening with the liquid <paramref name="head"/> above its lowest edge point. Over the
+        /// edge it is the weir flow over the spilling width; once the whole opening is under the surface
+        /// (<paramref name="submerged"/>) it is the orifice flow at the depth of its centre, halved for the air that
+        /// must bubble back in. Never more than the whole opening passing liquid at √(2gh), and slower for viscous
+        /// liquids. Zero without a positive head.
+        /// </summary>
+        public static float PourRate(in ContainerOpening opening, Vector3 upLocal, float head, bool submerged,
+            float centreDepth, float kinematicViscosity)
+        {
+            if (!(head > 0f))
+            {
+                return 0f;
+            }
+
+            float area = opening.Area;
+            float limit = OrificeFlow(area, head);
+            float flow = submerged
+                ? SubmergedAirFactor * Mathf.Min(OrificeFlow(area, centreDepth), limit)
+                : Mathf.Min(WeirFlow(head, SpillWidth(opening, upLocal, head)), limit);
+            return flow * ViscousPourFactor(kinematicViscosity);
         }
 
         /// <summary>

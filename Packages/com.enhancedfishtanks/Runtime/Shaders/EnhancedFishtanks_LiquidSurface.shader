@@ -50,7 +50,7 @@ Shader "EnhancedFishtanks/LiquidSurface"
             Cull Front
             ZWrite Off
             ZTest LEqual
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha
 
             HLSLPROGRAM
             #pragma target 3.5
@@ -141,7 +141,8 @@ Shader "EnhancedFishtanks/LiquidSurface"
                 half foam = FoamCoverage(ToContainerPoint(hitWS)) * _FoamColor.a;
                 color = lerp(color, LitFoamColor(normalWS), foam);
                 alpha = max(alpha, foam);
-                return half4(color, alpha);
+                // 8. Premultiplied, with what lies beneath the surface bent by it.
+                return LiquidComposite(color, alpha, screenUV, normalWS, t, rayWS);
             }
             ENDHLSL
         }

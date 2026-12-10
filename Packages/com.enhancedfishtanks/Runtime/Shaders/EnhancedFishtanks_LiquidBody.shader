@@ -48,7 +48,7 @@ Shader "EnhancedFishtanks/LiquidBody"
             Cull Back
             ZWrite Off
             ZTest LEqual
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha
 
             HLSLPROGRAM
             #pragma target 3.5
@@ -123,7 +123,8 @@ Shader "EnhancedFishtanks/LiquidBody"
                 // 5. The meniscus line and foam head at the top of the wall.
                 color = lerp(color, LitFoamColor(normalWS), wallFoam);
                 alpha = max(alpha, wallFoam);
-                return half4(color, saturate(alpha));
+                // 6. Premultiplied, with the opaque background behind bent by refraction.
+                return LiquidComposite(color, saturate(alpha), screenUV, normalWS, fragmentDistance, rayWS);
             }
             ENDHLSL
         }

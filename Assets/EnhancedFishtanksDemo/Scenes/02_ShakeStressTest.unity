@@ -640,11 +640,31 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 4247229096869689932, guid: e42fecb1477d64d209697da149383a78,
+        type: 3}
+      propertyPath: m_Size.y
+      value: 0.61200005
+      objectReference: {fileID: 0}
+    - target: {fileID: 4247229096869689932, guid: e42fecb1477d64d209697da149383a78,
+        type: 3}
+      propertyPath: m_Center.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4393626150722166977, guid: e42fecb1477d64d209697da149383a78,
+        type: 3}
+      propertyPath: _openFaces
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 5076179291355924444, guid: e42fecb1477d64d209697da149383a78,
         type: 3}
       propertyPath: m_Name
       value: Tank
       objectReference: {fileID: 0}
+    - target: {fileID: 5705472916681479058, guid: e42fecb1477d64d209697da149383a78,
+        type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 4300000, guid: 3579197822ce54a86966a12aaa04c740, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects:
@@ -773,12 +793,6 @@ PrefabInstance:
 --- !u!108 &1727153879 stripped
 Light:
   m_CorrespondingSourceObject: {fileID: 4001672332350918517, guid: a9bff4313d63f40338e6098dc8e62dd4,
-    type: 3}
-  m_PrefabInstance: {fileID: 1727153878}
-  m_PrefabAsset: {fileID: 0}
---- !u!4 &1727153880 stripped
-Transform:
-  m_CorrespondingSourceObject: {fileID: 3552963141694360649, guid: a9bff4313d63f40338e6098dc8e62dd4,
     type: 3}
   m_PrefabInstance: {fileID: 1727153878}
   m_PrefabAsset: {fileID: 0}

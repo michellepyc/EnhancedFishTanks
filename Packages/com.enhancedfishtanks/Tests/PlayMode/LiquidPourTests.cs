@@ -49,7 +49,8 @@ namespace EnhancedFishtanks.Tests
         {
             (LiquidSlosh slosh, LiquidPour pour) = CreateLathe(Vector3.zero, 0.8f, CupRadii(), CupHeight);
             yield return null;
-            float start = slosh.LiquidVolume;
+            // What it held before any pouring: what is left plus what has already gone.
+            float start = slosh.LiquidVolume + pour.PouredVolume;
             for (int frame = 0; frame < 120; frame++)
             {
                 yield return null;
@@ -65,7 +66,8 @@ namespace EnhancedFishtanks.Tests
         {
             (LiquidSlosh slosh, LiquidPour pour) = CreateLathe(Vector3.zero, 0.8f, CupRadii(), CupHeight);
             yield return null;
-            float start = slosh.LiquidVolume;
+            // What it held before any pouring: what is left plus what has already gone.
+            float start = slosh.LiquidVolume + pour.PouredVolume;
 
             // Tip it to 60° over a second, then hold it there while it pours.
             const float angle = 60f;
@@ -101,7 +103,8 @@ namespace EnhancedFishtanks.Tests
         {
             (LiquidSlosh slosh, LiquidPour pour) = CreateBox(Vector3.zero, 0.5f, BoxFaces.Top | BoxFaces.PositiveX);
             yield return null;
-            float start = slosh.LiquidVolume;
+            // What it held before any pouring: what is left plus what has already gone.
+            float start = slosh.LiquidVolume + pour.PouredVolume;
             for (int frame = 0; frame < 600; frame++)
             {
                 yield return null;

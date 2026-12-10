@@ -132,26 +132,10 @@ namespace EnhancedFishtanks.Liquid
         private readonly float[] _evenViscousDampingX = new float[EvenModeCount];
         private readonly float[] _evenViscousDampingZ = new float[EvenModeCount];
 
-        // Volume-preserving rest level (local u·p ≤ level, u = world up in the container frame), recomputed only when
-        // the container's orientation, fill or shape changes.
+        // The liquid's volume and its volume-preserving levels (see LiquidLevel), and the lathe radius samples its
+        // shape is built from (refilled each frame, nothing allocated).
         private readonly float[] _latheRadii = new float[LatheProfile.SampleCount];
-        private bool _hasLevelCache;
-        private Quaternion _cachedLevelRotation;
-        private float _cachedLevelFill;
-        private Vector3 _cachedLevelShape;
-        private double _level;
-        private double _levelMin;
-        private double _levelMax;
-        private double _targetVolume;
-
-        // Exact volume left by the last AddLiquid/RemoveLiquid, valid while the fill is still the one it set: small
-        // additions to a big tank would otherwise be lost to the rounding of the float fill level.
-        private double _heldVolume;
-        private float _heldFill = -1f;
-        private Vector3 _upLocal = Vector3.up;
-
-        // Largest air gap under floating liquid (its top at the highest point), for the current pose.
-        private double _maxGap;
+        private readonly LiquidLevel _liquid = new LiquidLevel();
         private LiftOffState _lift;
 
         // Where the liquid is this frame: its underside (the lowest point unless it floats) and its rest surface.
@@ -184,7 +168,11 @@ namespace EnhancedFishtanks.Liquid
         public float FillLevel01
         {
             get => _fillLevel01;
-            set => _fillLevel01 = Mathf.Clamp01(value);
+            set
+            {
+                _fillLevel01 = Mathf.Clamp01(value);
+                _liquid.SetFill01(_fillLevel01);
+            }
         }
 
         /// <summary>The liquid in this tank, or null to use <see cref="KinematicViscosity"/> directly.</summary>
@@ -265,24 +253,10 @@ namespace EnhancedFishtanks.Liquid
         /// Kept constant when the container tilts; changed only by <see cref="AddLiquid"/> and
         /// <see cref="RemoveLiquid"/> (pouring) or by setting <see cref="FillLevel01"/>.
         /// </summary>
-        public float LiquidVolume { get; private set; }
+        public float LiquidVolume => (float)_liquid.Volume;
 
         /// <summary>Inner volume of the container (m³): what it holds when full.</summary>
-        public float MaximumVolume
-        {
-            get
-            {
-                if (_lathe != null)
-                {
-                    _lathe.CopyRadii(_latheRadii);
-                    float height = _lathe.Height;
-                    return (float)FillMath.LatheVolumeBelow(_latheRadii, height, Vector3.up, height);
-                }
-
-                Vector3 size = _box != null ? _box.InnerSize : Vector3.zero;
-                return size.x * size.y * size.z;
-            }
-        }
+        public float MaximumVolume => _volume == null ? 0f : (float)CurrentShape().MaximumVolume;
 
         /// <summary>
         /// Pours <paramref name="volume"/> (m³) of liquid in (e.g. from another container's stream), up to full.
@@ -295,9 +269,8 @@ namespace EnhancedFishtanks.Liquid
                 return 0f;
             }
 
-            double current = CurrentVolume();
-            float taken = (float)Math.Min(volume, Math.Max(MaximumVolume - current, 0.0));
-            SetUprightVolume(current + taken);
+            float taken = (float)_liquid.Add(volume);
+            _fillLevel01 = _liquid.Fill01;
             return taken;
         }
 
@@ -312,9 +285,8 @@ namespace EnhancedFishtanks.Liquid
                 return 0f;
             }
 
-            double current = CurrentVolume();
-            float removed = (float)Math.Min(volume, current);
-            SetUprightVolume(current - removed);
+            float removed = (float)_liquid.Remove(volume);
+            _fillLevel01 = _liquid.Fill01;
             return removed;
         }
 
@@ -325,7 +297,7 @@ namespace EnhancedFishtanks.Liquid
         /// </summary>
         public double PlacedLiquidVolume()
         {
-            return _volume == null ? 0.0 : VolumeBelow(_surfaceLevel) - VolumeBelow(_bottomLevel);
+            return _volume == null ? 0.0 : _liquid.VolumeBelow(_surfaceLevel) - _liquid.VolumeBelow(_bottomLevel);
         }
 
         /// <summary>
@@ -492,6 +464,7 @@ namespace EnhancedFishtanks.Liquid
             }
 
             // Valid from the first frame, before any Update has run.
+            _liquid.SetFill01(_fillLevel01);
             UpdateSurface(0f);
         }
 
@@ -532,7 +505,7 @@ namespace EnhancedFishtanks.Liquid
             // Rest surface: the level that keeps the liquid's volume (solved only when the pose or fill changed),
             // raised with the liquid while it floats off the floor. P = container centre horizontally, at that
             // level; world height = container origin + level.
-            UpdateRestLevel(rotation);
+            _liquid.Update(rotation, CurrentShape());
             if (deltaTime > 0f && _motion != null)
             {
                 AdvanceLiftOff(deltaTime);
@@ -605,7 +578,7 @@ namespace EnhancedFishtanks.Liquid
                                              Mathf.Abs(_evenModesZ[i].Amplitude) * EvenWavenumber(lengthZ, i));
             }
 
-            float headroom = (float)Math.Min(_levelMax - _surfaceLevel, _surfaceLevel - _bottomLevel);
+            float headroom = (float)Math.Min(_liquid.LevelMax - _surfaceLevel, _surfaceLevel - _bottomLevel);
             Headroom = headroom;
             float scale = Mathf.Min(
                 SloshMath.SoftLimitScale(riseX + riseZ, Mathf.Max(headroom, 1e-4f)),
@@ -773,116 +746,16 @@ namespace EnhancedFishtanks.Liquid
                 : SloshMath.ModeWavenumber(axisLength, SloshMath.EvenModeNumber(index));
         }
 
-        /// <summary>
-        /// Solves the volume-preserving rest level for the container's current orientation, fill and shape, if any
-        /// of them changed since the last solve (a tilt of more than 0.01° counts as a change).
-        /// </summary>
-        private void UpdateRestLevel(Quaternion rotation)
-        {
-            Vector3 shape = _lathe != null ? new Vector3(_lathe.Height, _lathe.MaxRadius, 0f) : _box.InnerSize;
-            if (_hasLevelCache && _cachedLevelFill == _fillLevel01 && _cachedLevelShape == shape &&
-                Quaternion.Angle(rotation, _cachedLevelRotation) < 0.01f)
-            {
-                return;
-            }
-
-            _upLocal = Quaternion.Inverse(rotation) * Vector3.up;
-            double volume;
-            if (_lathe != null)
-            {
-                _lathe.CopyRadii(_latheRadii);
-                float height = _lathe.Height;
-                // Liquid volume: everything below the fill height of the upright container (or the exact poured
-                // volume that fill level was set from).
-                volume = _heldFill == _fillLevel01
-                    ? _heldVolume
-                    : FillMath.LatheVolumeBelow(_latheRadii, height, Vector3.up, _fillLevel01 * height);
-                FillMath.LatheLevelRange(_latheRadii, height, _upLocal, out _levelMin, out _levelMax);
-            }
-            else
-            {
-                Vector3 half = _box.HalfExtents;
-                volume = _heldFill == _fillLevel01 ? _heldVolume : 8.0 * half.x * half.y * half.z * _fillLevel01;
-                FillMath.BoxLevelRange(half, _upLocal, out _levelMin, out _levelMax);
-            }
-
-            _level = SolveLevel(volume);
-            // The most the liquid can float up: until its top reaches the highest point, i.e. until the gap under
-            // it holds all the air (the volume of the container minus the liquid).
-            _maxGap = Math.Max(SolveLevel(VolumeBelow(_levelMax) - volume) - _levelMin, 0.0);
-            _targetVolume = volume;
-            LiquidVolume = (float)volume;
-            _hasLevelCache = true;
-            _cachedLevelRotation = rotation;
-            _cachedLevelFill = _fillLevel01;
-            _cachedLevelShape = shape;
-        }
-
-        /// <summary>The liquid's volume (m³): the held exact volume, or the volume the fill level stands for.</summary>
-        private double CurrentVolume()
-        {
-            return _heldFill == _fillLevel01 ? _heldVolume : UprightVolume(_fillLevel01);
-        }
-
-        /// <summary>Volume (m³) of the upright container filled to <paramref name="fill"/> of its height.</summary>
-        private float UprightVolume(float fill)
+        /// <summary>The container's inner shape for the solvers (a lathe's radius samples copied, not allocated).</summary>
+        private ContainerShape CurrentShape()
         {
             if (_lathe != null)
             {
                 _lathe.CopyRadii(_latheRadii);
-                float height = _lathe.Height;
-                return (float)FillMath.LatheVolumeBelow(_latheRadii, height, Vector3.up, fill * height);
+                return ContainerShape.Lathe(_latheRadii, _lathe.Height);
             }
 
-            Vector3 size = _box != null ? _box.InnerSize : Vector3.zero;
-            return size.x * size.y * size.z * fill;
-        }
-
-        /// <summary>
-        /// Sets <see cref="FillLevel01"/> to the fill height that holds <paramref name="volume"/> (m³) upright, so the
-        /// rest level is re-solved at the next update.
-        /// </summary>
-        private void SetUprightVolume(double volume)
-        {
-            float maximum = MaximumVolume;
-            if (maximum <= 0f)
-            {
-                return;
-            }
-
-            volume = Math.Min(Math.Max(volume, 0.0), maximum);
-            if (_lathe != null)
-            {
-                // CopyRadii ran in MaximumVolume; solve the upright level holding this volume.
-                float height = _lathe.Height;
-                double level = FillMath.SolveLatheLevel(_latheRadii, height, Vector3.up, volume);
-                _fillLevel01 = Mathf.Clamp01((float)(level / height));
-            }
-            else
-            {
-                _fillLevel01 = Mathf.Clamp01((float)(volume / maximum));
-            }
-
-            _heldVolume = volume;
-            _heldFill = _fillLevel01;
-            // Re-solve the rest level even if the fill level did not change (an addition smaller than its rounding).
-            _hasLevelCache = false;
-        }
-
-        /// <summary>Container volume (m³) on the side u·p ≤ level, for the current pose (see <see cref="FillMath"/>).</summary>
-        private double VolumeBelow(double level)
-        {
-            return _lathe != null
-                ? FillMath.LatheVolumeBelow(_latheRadii, _lathe.Height, _upLocal, level)
-                : FillMath.BoxVolumeBelow(_box.HalfExtents, _upLocal, level);
-        }
-
-        /// <summary>The level with <paramref name="volume"/> (m³) of the container below it, for the current pose.</summary>
-        private double SolveLevel(double volume)
-        {
-            return _lathe != null
-                ? FillMath.SolveLatheLevel(_latheRadii, _lathe.Height, _upLocal, volume)
-                : FillMath.SolveBoxLevel(_box.HalfExtents, _upLocal, volume);
+            return ContainerShape.Box(_box.HalfExtents);
         }
 
         /// <summary>
@@ -898,7 +771,7 @@ namespace EnhancedFishtanks.Liquid
             }
 
             float upward = Vector3.Dot(_motion.LinearVelocityChange, Vector3.up) / deltaTime;
-            float impactSpeed = SloshMath.StepLiftOff(ref _lift, upward, (float)_maxGap, deltaTime);
+            float impactSpeed = SloshMath.StepLiftOff(ref _lift, upward, (float)_liquid.MaxGap, deltaTime);
             if (impactSpeed > 0f)
             {
                 Landed?.Invoke(this, impactSpeed);
@@ -922,16 +795,7 @@ namespace EnhancedFishtanks.Liquid
         /// </summary>
         private void PlaceLiquid()
         {
-            if (_lift.Gap > 0f)
-            {
-                _bottomLevel = _levelMin + _lift.Gap;
-                _surfaceLevel = SolveLevel(VolumeBelow(_bottomLevel) + _targetVolume);
-            }
-            else
-            {
-                _bottomLevel = _levelMin;
-                _surfaceLevel = _level;
-            }
+            _liquid.Place(_lift.Gap, out _bottomLevel, out _surfaceLevel);
         }
 
         /// <summary>The container's transform (box or lathe).</summary>
@@ -984,7 +848,7 @@ namespace EnhancedFishtanks.Liquid
             if (_lathe != null)
             {
                 float height = _lathe.Height;
-                float y = FillMath.AxisCrossingHeight(_surfaceLevel, _upLocal, 0f, height, 0.5f * height);
+                float y = FillMath.AxisCrossingHeight(_surfaceLevel, _liquid.UpLocal, 0f, height, 0.5f * height);
                 axisPoint = new Vector3(0f, y, 0f);
                 _surfaceRadius = LatheMath.RadiusAt(_latheRadii, height, y);
                 forwardX = backwardX = FillMath.CylinderHalfChord(_surfaceRadius, directionX);
@@ -993,7 +857,7 @@ namespace EnhancedFishtanks.Liquid
             else
             {
                 Vector3 half = _box.HalfExtents;
-                float y = FillMath.AxisCrossingHeight(_surfaceLevel, _upLocal, -half.y, half.y, 0f);
+                float y = FillMath.AxisCrossingHeight(_surfaceLevel, _liquid.UpLocal, -half.y, half.y, 0f);
                 axisPoint = new Vector3(0f, y, 0f);
                 _surfaceRadius = 0f;
                 FillMath.BoxChord(half, axisPoint, directionX, out forwardX, out backwardX);
@@ -1168,8 +1032,13 @@ namespace EnhancedFishtanks.Liquid
 
         private void OnValidate()
         {
-            // Fill is a fraction of the container's height range.
+            // Fill is a fraction of the container's height range. An Inspector edit replaces the liquid; any other
+            // edit leaves a poured (exact) volume alone.
             _fillLevel01 = Mathf.Clamp01(_fillLevel01);
+            if (_fillLevel01 != _liquid.Fill01)
+            {
+                _liquid.SetFill01(_fillLevel01);
+            }
             // See ClampViscosity.
             _kinematicViscosity = ClampViscosity(_kinematicViscosity);
             // A damping ratio is non-negative; past 2 more damping makes no visible difference.
@@ -1214,10 +1083,15 @@ namespace EnhancedFishtanks.Liquid
             }
 
             Vector3 center = ContainerCenter();
-            UpdateRestLevel(ContainerTransform.rotation);
+            if (!Application.isPlaying)
+            {
+                _liquid.SetFill01(_fillLevel01);
+            }
+
+            _liquid.Update(ContainerTransform.rotation, CurrentShape());
             Vector3 point = Application.isPlaying
                 ? SurfacePoint
-                : new Vector3(center.x, ContainerTransform.position.y + (float)_level, center.z);
+                : new Vector3(center.x, ContainerTransform.position.y + (float)_liquid.RestLevel, center.z);
             Vector3 normal = Application.isPlaying ? SurfaceNormal : Vector3.up;
 
             // Cyan: the mean surface plane as a square sized to the surface (in edit mode, the container footprint).

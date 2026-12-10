@@ -116,7 +116,8 @@ namespace EnhancedFishtanks
         /// <summary>
         /// Width (m) of the opening under water when the surface is <paramref name="head"/> above its lowest edge
         /// point: a rectangle spills over the whole of its lowest edge (the side most across the slope); a circle
-        /// over the chord at that depth, measured along the opening's downhill slope.
+        /// over its widest chord below the surface (measured along the opening's downhill slope): the chord at the
+        /// surface line until that passes the centre, then the diameter.
         /// </summary>
         public static float SpillWidth(in ContainerOpening opening, Vector3 upLocal, float head)
         {
@@ -136,8 +137,58 @@ namespace EnhancedFishtanks
             // How far into the circle (along its plane) the water reaches: head over the plane's slope.
             float slope = Mathf.Max(Mathf.Sqrt(upU * upU + upV * upV), 0.05f);
             float into = Mathf.Min(head / slope, 2f * opening.Radius);
-            float fromCentre = opening.Radius - into;
+            float fromCentre = Mathf.Max(opening.Radius - into, 0f);
             return 2f * Mathf.Sqrt(Mathf.Max(opening.Radius * opening.Radius - fromCentre * fromCentre, 0f));
+        }
+
+        /// <summary>Length (m) of the opening's edge.</summary>
+        public static float Perimeter(in ContainerOpening opening)
+        {
+            return opening.Shape == OpeningShape.Circle
+                ? 2f * Mathf.PI * opening.Radius
+                : 4f * (opening.HalfSize.x + opening.HalfSize.y);
+        }
+
+        /// <summary>
+        /// The point a fraction <paramref name="t"/> (0–1) of the way around the opening's edge (local space): around
+        /// the circle from +U towards +V, or around the rectangle from its (+U, −V) corner the same way.
+        /// </summary>
+        public static Vector3 RimPoint(in ContainerOpening opening, float t)
+        {
+            t -= Mathf.Floor(t);
+            if (opening.Shape == OpeningShape.Circle)
+            {
+                float angle = 2f * Mathf.PI * t;
+                return opening.Centre + opening.Radius * (opening.AxisU * Mathf.Cos(angle) + opening.AxisV * Mathf.Sin(angle));
+            }
+
+            float a = opening.HalfSize.x;
+            float b = opening.HalfSize.y;
+            float s = t * 4f * (a + b);
+            float u;
+            float v;
+            if (s < 2f * b)
+            {
+                u = a;
+                v = -b + s;
+            }
+            else if (s < 2f * b + 2f * a)
+            {
+                u = a - (s - 2f * b);
+                v = b;
+            }
+            else if (s < 4f * b + 2f * a)
+            {
+                u = -a;
+                v = b - (s - 2f * b - 2f * a);
+            }
+            else
+            {
+                u = -a + (s - 4f * b - 2f * a);
+                v = -b;
+            }
+
+            return opening.Centre + opening.AxisU * u + opening.AxisV * v;
         }
 
         /// <summary>Flow (m³/s) over an edge of width <paramref name="width"/> with <paramref name="head"/> of liquid above it.</summary>

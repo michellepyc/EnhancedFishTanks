@@ -314,6 +314,11 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 4978375696623826078, guid: e2c5e9dd15f724f63a28ca4af6fdb85f,
+        type: 3}
+      propertyPath: _floor
+      value: 
+      objectReference: {fileID: 1727153880}
     - target: {fileID: 5382834376178534963, guid: e2c5e9dd15f724f63a28ca4af6fdb85f,
         type: 3}
       propertyPath: m_Name
@@ -382,6 +387,11 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 4978375696623826078, guid: e2c5e9dd15f724f63a28ca4af6fdb85f,
+        type: 3}
+      propertyPath: _floor
+      value: 
+      objectReference: {fileID: 1727153880}
     - target: {fileID: 5382834376178534963, guid: e2c5e9dd15f724f63a28ca4af6fdb85f,
         type: 3}
       propertyPath: m_Name
@@ -538,6 +548,12 @@ Light:
     type: 3}
   m_PrefabInstance: {fileID: 1727153878}
   m_PrefabAsset: {fileID: 0}
+--- !u!4 &1727153880 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 3552963141694360649, guid: a9bff4313d63f40338e6098dc8e62dd4,
+    type: 3}
+  m_PrefabInstance: {fileID: 1727153878}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &1806903353
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -602,6 +618,11 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 4978375696623826078, guid: e2c5e9dd15f724f63a28ca4af6fdb85f,
+        type: 3}
+      propertyPath: _floor
+      value: 
+      objectReference: {fileID: 1727153880}
     - target: {fileID: 5382834376178534963, guid: e2c5e9dd15f724f63a28ca4af6fdb85f,
         type: 3}
       propertyPath: m_Name

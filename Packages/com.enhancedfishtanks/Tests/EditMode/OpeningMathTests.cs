@@ -59,6 +59,28 @@ namespace EnhancedFishtanks.Tests
             float half = OpeningMath.SpillWidth(mouth, onItsSide, 0.04f);
             Assert.That(shallow, Is.GreaterThan(0f).And.LessThan(half));
             Assert.AreEqual(0.08f, half, 1e-4f, "at the centre line the chord is the diameter");
+            Assert.AreEqual(0.08f, OpeningMath.SpillWidth(mouth, onItsSide, 0.07f), 1e-4f, "deeper, still the diameter");
+            Assert.AreEqual(0.08f, OpeningMath.SpillWidth(mouth, onItsSide, 1f), 1e-4f, "fully under the surface");
+        }
+
+        [Test]
+        public void RimPoints_GoAroundTheEdge()
+        {
+            ContainerOpening mouth = ContainerOpening.Circle(Vector3.zero, Vector3.up, Vector3.right, Vector3.forward, 0.04f);
+            Assert.AreEqual(2f * Mathf.PI * 0.04f, OpeningMath.Perimeter(mouth), 1e-6f);
+            Assert.That(Vector3.Distance(new Vector3(0.04f, 0f, 0f), OpeningMath.RimPoint(mouth, 0f)), Is.LessThan(1e-6f));
+            Assert.That(Vector3.Distance(new Vector3(0f, 0f, 0.04f), OpeningMath.RimPoint(mouth, 0.25f)), Is.LessThan(1e-6f));
+
+            ContainerOpening top = OpeningMath.BoxFaceOpening(Half, BoxFaces.Top);
+            Assert.AreEqual(4f * (0.5f + 0.25f), OpeningMath.Perimeter(top), 1e-6f);
+            for (int i = 0; i < 40; i++)
+            {
+                Vector3 p = OpeningMath.RimPoint(top, i / 40f) - top.Centre;
+                bool onEdge = Mathf.Abs(Mathf.Abs(p.x) - 0.5f) < 1e-5f || Mathf.Abs(Mathf.Abs(p.z) - 0.25f) < 1e-5f;
+                Assert.IsTrue(onEdge, $"{p} is not on the rectangle's edge");
+                Assert.That(Mathf.Abs(p.x), Is.LessThanOrEqualTo(0.5f + 1e-5f));
+                Assert.That(Mathf.Abs(p.z), Is.LessThanOrEqualTo(0.25f + 1e-5f));
+            }
         }
 
         [Test]

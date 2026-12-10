@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using EnhancedFishtanks.Containers;
-using EnhancedFishtanks.Input;
 using EnhancedFishtanks.Liquid;
 using EnhancedFishtanks.Tank;
 using NUnit.Framework;
@@ -12,8 +11,8 @@ namespace EnhancedFishtanks.Tests
 {
     /// <summary>
     /// Builds containers with openings in code and checks pouring: an upright cup keeps its liquid, a tilted cup
-    /// drains down to its rim and no further, a tank with an open side empties, a bottle turned over a tank fills it
-    /// with every drop accounted for, and a bottle over a cup fills it to the brim and makes it run over.
+    /// drains down to its rim and no further, a tank with an open side empties, closed sides hold, an upturned bottle
+    /// glugs out, and a tank tipped towards two open faces pours through both.
     /// </summary>
     public class LiquidPourTests
     {
@@ -138,108 +137,24 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
-        public IEnumerator BottleTurnedOverATank_FillsIt_AndEveryDropIsAccountedFor()
+        public IEnumerator BottleTurnedOver_GlugsOutThroughItsNeck()
         {
-            Assert.That(LayerMask.NameToLayer(TankDragController.PickLayerName), Is.GreaterThanOrEqualTo(0),
-                "the pick layer must exist");
-            (LiquidSlosh tank, _) = CreateBox(Vector3.zero, 0.3f, BoxFaces.Top);
-            AddPickProxy(tank.gameObject, new Vector3(1f, 0.6f, 0.5f));
-
-            // The bottle's neck 15 cm above the tank's open top, tipped 140° so it pours down into it.
-            Quaternion tipped = Quaternion.Euler(0f, 0f, 140f);
-            Vector3 neck = new Vector3(0f, 0.45f, 0f);
-            (LiquidSlosh bottle, LiquidPour pour) = CreateLathe(neck - tipped * new Vector3(0f, BottleHeight, 0f), 0.6f,
-                BottleRadii(), BottleHeight);
-            bottle.transform.rotation = tipped;
+            (LiquidSlosh bottle, LiquidPour pour) = CreateLathe(Vector3.zero, 0.6f, BottleRadii(), BottleHeight);
+            bottle.transform.rotation = Quaternion.Euler(0f, 0f, 140f);
             yield return null;
-            yield return null;
-            float bottleStart = bottle.LiquidVolume;
-            float tankStart = tank.LiquidVolume;
-
+            float start = bottle.LiquidVolume + pour.PouredVolume;
             for (int frame = 0; frame < 360; frame++)
             {
                 yield return null;
             }
 
-            float poured = bottleStart - bottle.LiquidVolume;
-            float gained = tank.LiquidVolume - tankStart;
-            Assert.That(poured, Is.GreaterThan(0.3f * bottleStart), "the bottle should pour");
-            Assert.That(pour.DeliveredVolume, Is.GreaterThan(0.5f * poured), "most of it should land in the tank");
-            Assert.AreEqual(pour.DeliveredVolume, gained, 1e-3f * poured, "the tank gains what it receives");
-            Assert.AreEqual(pour.PouredVolume, pour.DeliveredVolume + pour.LostVolume + pour.AirborneVolume,
-                1e-3f * pour.PouredVolume, "volume is conserved");
+            // The neck is under the surface: an orifice, halved for the air bubbling back in, yet most of it is out.
+            Assert.That(pour.PouredVolume, Is.GreaterThan(0.3f * start), "an upturned bottle must pour");
+            Assert.AreEqual(start - bottle.LiquidVolume, pour.PouredVolume, 1e-3f * start, "volume bookkeeping");
         }
 
         [UnityTest]
-        public IEnumerator BottleOverACup_FillsItToTheBrim_ThenTheCupRunsOver()
-        {
-            (LiquidSlosh cup, LiquidPour cupPour) = CreateLathe(Vector3.zero, 0.7f, CupRadii(), CupHeight);
-            AddPickProxy(cup.gameObject, new Vector3(2f * CupRadius, CupHeight, 2f * CupRadius), 0.5f * CupHeight);
-
-            // The neck 7 cm above the cup's mouth and 2 cm off its axis, tipped 120°: the stream falls into the cup.
-            Quaternion tipped = Quaternion.Euler(0f, 0f, 120f);
-            Vector3 neck = new Vector3(0.02f, CupHeight + 0.07f, 0f);
-            (LiquidSlosh bottle, LiquidPour pour) = CreateLathe(neck - tipped * new Vector3(0f, BottleHeight, 0f), 0.65f,
-                BottleRadii(), BottleHeight);
-            bottle.transform.rotation = tipped;
-            yield return null;
-            yield return null;
-
-            for (int frame = 0; frame < 360; frame++)
-            {
-                yield return null;
-            }
-
-            Assert.That(pour.DeliveredVolume, Is.GreaterThan(0.8f * pour.PouredVolume),
-                "the stream above an open cup must go into it, not count as hitting its glass");
-            Assert.AreEqual(1f, cup.FillLevel01, 1e-3f, "filled to the brim");
-            Assert.That(cupPour.PouredVolume, Is.GreaterThan(0f), "a full cup runs over");
-            Assert.AreEqual(pour.PouredVolume, pour.DeliveredVolume + pour.LostVolume + pour.AirborneVolume,
-                1e-3f * pour.PouredVolume, "volume is conserved");
-        }
-
-        [UnityTest]
-        public IEnumerator CupSlidUnderAStream_CatchesIt_AndItsMovingWallStopsTheRest()
-        {
-            // A bottle turned over pours straight down beside a cup; the cup is then slid under the stream.
-            Quaternion tipped = Quaternion.Euler(0f, 0f, 150f);
-            Vector3 neck = new Vector3(0f, 0.3f, 0f);
-            (LiquidSlosh bottle, LiquidPour pour) = CreateLathe(neck - tipped * new Vector3(0f, BottleHeight, 0f), 0.65f,
-                BottleRadii(), BottleHeight);
-            bottle.transform.rotation = tipped;
-            (LiquidSlosh cup, _) = CreateLathe(new Vector3(0.3f, 0f, 0f), 0.2f, CupRadii(), CupHeight);
-            AddPickProxy(cup.gameObject, new Vector3(2f * CupRadius, CupHeight, 2f * CupRadius), 0.5f * CupHeight);
-            var cupVolume = cup.GetComponent<LatheTankVolume>();
-            ParticleSystem stream = pour.GetComponent<ParticleSystem>();
-            var particles = new ParticleSystem.Particle[2048];
-            yield return null;
-
-            for (int frame = 0; frame < 120; frame++)
-            {
-                // Nothing of the stream may be alive inside the cup: it went in through the mouth (and was added)
-                // or the sliding wall caught it (and it ran down the glass).
-                int count = stream.GetParticles(particles);
-                for (int i = 0; i < count; i++)
-                {
-                    Vector3 p = particles[i].position;
-                    bool alive = particles[i].remainingLifetime > 1e-3f;
-                    bool inside = cupVolume.LocalBounds.Contains(p - cup.transform.position) &&
-                                  cupVolume.SignedDistanceToWall(p, out _) > 0.002f;
-                    Assert.IsFalse(alive && inside, $"a stream particle is inside the cup at {p} (frame {frame})");
-                }
-
-                // Slide 2 cm per frame (1.2 m/s) from 30 cm away until the cup is under the neck.
-                Vector3 position = cup.transform.position;
-                position.x = Mathf.Max(position.x - 0.02f, 0f);
-                cup.transform.position = position;
-                yield return null;
-            }
-
-            Assert.That(pour.DeliveredVolume, Is.GreaterThan(0f), "the cup must catch the stream once under it");
-        }
-
-        [UnityTest]
-        public IEnumerator TankPouringThroughTwoOpenings_AccountsForEveryDrop()
+        public IEnumerator TankPouringThroughTwoOpenings_LosesWhatItPours()
         {
             // Open top and open +X side, 90 % full, tipped 30° towards +X: both openings spill at once.
             (LiquidSlosh slosh, LiquidPour pour) = CreateBox(Vector3.zero, 0.9f, BoxFaces.Top | BoxFaces.PositiveX);
@@ -249,8 +164,6 @@ namespace EnhancedFishtanks.Tests
             for (int frame = 0; frame < 180; frame++)
             {
                 yield return null;
-                Assert.AreEqual(pour.PouredVolume, pour.DeliveredVolume + pour.LostVolume + pour.AirborneVolume,
-                    1e-3f * start, $"volume is conserved (frame {frame})");
             }
 
             Assert.That(pour.PouredVolume, Is.GreaterThan(0.5f * start), "two openings pour most of it out");
@@ -297,7 +210,7 @@ namespace EnhancedFishtanks.Tests
             container.AddComponent<LatheTankVolume>().Profile = profile;
             var slosh = container.AddComponent<LiquidSlosh>();
             slosh.FillLevel01 = fill;
-            LiquidPour pour = AddPour(container);
+            var pour = container.AddComponent<LiquidPour>();
             container.SetActive(true);
             return (slosh, pour);
         }
@@ -312,28 +225,9 @@ namespace EnhancedFishtanks.Tests
             container.AddComponent<BoxTankVolume>().OpenFaces = openFaces;
             var slosh = container.AddComponent<LiquidSlosh>();
             slosh.FillLevel01 = fill;
-            LiquidPour pour = AddPour(container);
+            var pour = container.AddComponent<LiquidPour>();
             container.SetActive(true);
             return (slosh, pour);
-        }
-
-        private static LiquidPour AddPour(GameObject container)
-        {
-            var child = new GameObject("Pour");
-            child.transform.SetParent(container.transform, false);
-            child.AddComponent<ParticleSystem>();
-            return child.AddComponent<LiquidPour>();
-        }
-
-        private static void AddPickProxy(GameObject container, Vector3 size, float centreHeight = 0f)
-        {
-            var proxy = new GameObject("PickProxy");
-            proxy.layer = LayerMask.NameToLayer(TankDragController.PickLayerName);
-            proxy.transform.SetParent(container.transform, false);
-            var box = proxy.AddComponent<BoxCollider>();
-            box.isTrigger = true;
-            box.size = size;
-            box.center = new Vector3(0f, centreHeight, 0f);
         }
     }
 }

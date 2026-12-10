@@ -5,7 +5,7 @@ namespace EnhancedFishtanks.Tests
 {
     /// <summary>
     /// Checks container openings: box face openings, the lowest spill point of tilted circular and rectangular
-    /// openings, spill widths, weir and orifice flows, the viscosity factor, and the through-the-opening test.
+    /// openings, spill widths, weir and orifice flows, the pour rate and the viscosity factor.
     /// </summary>
     public class OpeningMathTests
     {
@@ -64,26 +64,6 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
-        public void RimPoints_GoAroundTheEdge()
-        {
-            ContainerOpening mouth = ContainerOpening.Circle(Vector3.zero, Vector3.up, Vector3.right, Vector3.forward, 0.04f);
-            Assert.AreEqual(2f * Mathf.PI * 0.04f, OpeningMath.Perimeter(mouth), 1e-6f);
-            Assert.That(Vector3.Distance(new Vector3(0.04f, 0f, 0f), OpeningMath.RimPoint(mouth, 0f)), Is.LessThan(1e-6f));
-            Assert.That(Vector3.Distance(new Vector3(0f, 0f, 0.04f), OpeningMath.RimPoint(mouth, 0.25f)), Is.LessThan(1e-6f));
-
-            ContainerOpening top = OpeningMath.BoxFaceOpening(Half, BoxFaces.Top);
-            Assert.AreEqual(4f * (0.5f + 0.25f), OpeningMath.Perimeter(top), 1e-6f);
-            for (int i = 0; i < 40; i++)
-            {
-                Vector3 p = OpeningMath.RimPoint(top, i / 40f) - top.Centre;
-                bool onEdge = Mathf.Abs(Mathf.Abs(p.x) - 0.5f) < 1e-5f || Mathf.Abs(Mathf.Abs(p.z) - 0.25f) < 1e-5f;
-                Assert.IsTrue(onEdge, $"{p} is not on the rectangle's edge");
-                Assert.That(Mathf.Abs(p.x), Is.LessThanOrEqualTo(0.5f + 1e-5f));
-                Assert.That(Mathf.Abs(p.z), Is.LessThanOrEqualTo(0.25f + 1e-5f));
-            }
-        }
-
-        [Test]
         public void WeirAndOrificeFlows_MatchTheHydraulicsFormulas()
         {
             // Q = 0.62 · ⅔ · 0.1 m · √(2g) · (0.01 m)^1.5
@@ -120,18 +100,6 @@ namespace EnhancedFishtanks.Tests
             Assert.That(OpeningMath.ViscousPourFactor(1e-6f), Is.GreaterThan(0.99f));
             Assert.That(OpeningMath.ViscousPourFactor(9e-5f), Is.GreaterThan(0.6f));
             Assert.That(OpeningMath.ViscousPourFactor(2e-3f), Is.LessThan(0.1f));
-        }
-
-        [Test]
-        public void CrossesOpening_OnlyThroughTheOpening()
-        {
-            ContainerOpening top = OpeningMath.BoxFaceOpening(Half, BoxFaces.Top);
-            Assert.IsTrue(OpeningMath.CrossesOpening(top, new Vector3(0.1f, 0.25f, 0f), new Vector3(0.1f, 0.35f, 0f)));
-            Assert.IsTrue(OpeningMath.CrossesOpening(top, new Vector3(0.1f, 0.35f, 0f), new Vector3(0.1f, 0.25f, 0f)), "in as well as out");
-            Assert.IsFalse(OpeningMath.CrossesOpening(top, new Vector3(0.7f, 0.25f, 0f), new Vector3(0.7f, 0.35f, 0f)), "beside the opening");
-            Assert.IsFalse(OpeningMath.CrossesOpening(top, new Vector3(0.1f, 0.1f, 0f), new Vector3(0.2f, 0.2f, 0f)), "does not reach the plane");
-            ContainerOpening neck = ContainerOpening.Circle(new Vector3(0f, 0.25f, 0f), Vector3.up, Vector3.right, Vector3.forward, 0.012f);
-            Assert.IsFalse(OpeningMath.CrossesOpening(neck, new Vector3(0.03f, 0.24f, 0f), new Vector3(0.03f, 0.26f, 0f)), "outside the neck");
         }
     }
 }

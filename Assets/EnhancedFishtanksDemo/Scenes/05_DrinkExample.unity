@@ -399,11 +399,6 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: 4978375696623826078, guid: e2c5e9dd15f724f63a28ca4af6fdb85f,
-        type: 3}
-      propertyPath: _floor
-      value: 
-      objectReference: {fileID: 220690184}
     - target: {fileID: 5382834376178534963, guid: e2c5e9dd15f724f63a28ca4af6fdb85f,
         type: 3}
       propertyPath: m_Name
@@ -448,11 +443,6 @@ PrefabInstance:
       propertyPath: _maxTiltDegrees
       value: 140
       objectReference: {fileID: 0}
-    - target: {fileID: 1869565486388998132, guid: b6c7bb0d36bb845cba9e96fdbc119d7e,
-        type: 3}
-      propertyPath: _floor
-      value: 
-      objectReference: {fileID: 220690184}
     - target: {fileID: 5531408568542218443, guid: b6c7bb0d36bb845cba9e96fdbc119d7e,
         type: 3}
       propertyPath: m_LocalPosition.x

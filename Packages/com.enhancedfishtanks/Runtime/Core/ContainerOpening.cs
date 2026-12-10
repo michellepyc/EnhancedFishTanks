@@ -40,8 +40,8 @@ namespace EnhancedFishtanks
     }
 
     /// <summary>
-    /// A flat opening in a container's wall, in the container's local space: where liquid can pour out and spray can
-    /// fly through. Everything else of the container is closed glass.
+    /// A flat opening in a container's wall, in the container's local space: where liquid can pour out. Everything else
+    /// of the container is closed glass.
     /// </summary>
     public readonly struct ContainerOpening
     {
@@ -97,7 +97,7 @@ namespace EnhancedFishtanks
 
     /// <summary>
     /// Optional companion of <see cref="ITankVolume"/> for containers that know their openings (open faces). Liquid
-    /// pours out through them, and spray can leave only through them. Openings are in the same local space as
+    /// pours out through them. Openings are in the same local space as
     /// <see cref="ITankVolume.LocalBounds"/>.
     /// </summary>
     public interface ITankOpenings

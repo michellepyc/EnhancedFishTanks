@@ -4,7 +4,7 @@ namespace EnhancedFishtanks
 {
     /// <summary>
     /// Pure math for container openings: which faces of a box are open, where liquid first spills over an opening's
-    /// edge, how fast it pours, and whether a moving droplet passes through an opening or hits the glass.
+    /// edge, and how fast it pours.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -30,7 +30,7 @@ namespace EnhancedFishtanks
         /// Height (m) of liquid that surface tension holds above a rim without pouring (APPROXIMATE: a glass can be
         /// filled 2–3 mm above its rim before it runs over, of the order of water's capillary length √(σ/ρg) ≈ 2.7 mm).
         /// Pouring stops once the head falls to it. Without it the weir's flow, which falls as h^1.5 while the spilling
-        /// chord of a round lip narrows too, keeps a stream trickling on for tens of seconds.
+        /// chord of a round lip narrows too, keeps it trickling out for tens of seconds.
         /// </summary>
         public const float HeldFilm = 0.002f;
 
@@ -155,56 +155,6 @@ namespace EnhancedFishtanks
             return 2f * Mathf.Sqrt(Mathf.Max(opening.Radius * opening.Radius - fromCentre * fromCentre, 0f));
         }
 
-        /// <summary>Length (m) of the opening's edge.</summary>
-        public static float Perimeter(in ContainerOpening opening)
-        {
-            return opening.Shape == OpeningShape.Circle
-                ? 2f * Mathf.PI * opening.Radius
-                : 4f * (opening.HalfSize.x + opening.HalfSize.y);
-        }
-
-        /// <summary>
-        /// The point a fraction <paramref name="t"/> (0–1) of the way around the opening's edge (local space): around
-        /// the circle from +U towards +V, or around the rectangle from its (+U, −V) corner the same way.
-        /// </summary>
-        public static Vector3 RimPoint(in ContainerOpening opening, float t)
-        {
-            t -= Mathf.Floor(t);
-            if (opening.Shape == OpeningShape.Circle)
-            {
-                float angle = 2f * Mathf.PI * t;
-                return opening.Centre + opening.Radius * (opening.AxisU * Mathf.Cos(angle) + opening.AxisV * Mathf.Sin(angle));
-            }
-
-            float a = opening.HalfSize.x;
-            float b = opening.HalfSize.y;
-            float s = t * 4f * (a + b);
-            float u;
-            float v;
-            if (s < 2f * b)
-            {
-                u = a;
-                v = -b + s;
-            }
-            else if (s < 2f * b + 2f * a)
-            {
-                u = a - (s - 2f * b);
-                v = b;
-            }
-            else if (s < 4f * b + 2f * a)
-            {
-                u = -a;
-                v = b - (s - 2f * b - 2f * a);
-            }
-            else
-            {
-                u = -a + (s - 4f * b - 2f * a);
-                v = -b;
-            }
-
-            return opening.Centre + opening.AxisU * u + opening.AxisV * v;
-        }
-
         /// <summary>Flow (m³/s) over an edge of width <paramref name="width"/> with <paramref name="head"/> of liquid above it.</summary>
         public static float WeirFlow(float head, float width)
         {
@@ -249,27 +199,6 @@ namespace EnhancedFishtanks
                 ? SubmergedAirFactor * Mathf.Min(OrificeFlow(area, centreDepth), limit)
                 : Mathf.Min(WeirFlow(head, SpillWidth(opening, upLocal, head)), limit);
             return flow * ViscousPourFactor(kinematicViscosity);
-        }
-
-        /// <summary>
-        /// True if the segment from <paramref name="from"/> to <paramref name="to"/> (local space) crosses the
-        /// opening's plane inside its outline: a droplet passing through the opening rather than through glass.
-        /// </summary>
-        public static bool CrossesOpening(in ContainerOpening opening, Vector3 from, Vector3 to)
-        {
-            float d0 = Vector3.Dot(from - opening.Centre, opening.Normal);
-            float d1 = Vector3.Dot(to - opening.Centre, opening.Normal);
-            if ((d0 > 0f) == (d1 > 0f) || Mathf.Abs(d0 - d1) < 1e-9f)
-            {
-                return false;
-            }
-
-            Vector3 hit = from + (to - from) * (d0 / (d0 - d1)) - opening.Centre;
-            float u = Vector3.Dot(hit, opening.AxisU);
-            float v = Vector3.Dot(hit, opening.AxisV);
-            return opening.Shape == OpeningShape.Circle
-                ? u * u + v * v <= opening.Radius * opening.Radius
-                : Mathf.Abs(u) <= opening.HalfSize.x && Mathf.Abs(v) <= opening.HalfSize.y;
         }
     }
 }

@@ -49,21 +49,11 @@ bottle's neck come from the lathe profile, and a box tank has an **Open Faces** 
 the six faces can be opened). After changing the open faces, re-bake the container meshes
 (select the container, then **Tools › Enhanced Fishtanks › Bake Container Meshes For Selection**) so the glass matches.
 
-`LiquidPour` (on a `Pour` child with a ParticleSystem in the Tank, Bottle and Cup prefabs) pours out through the
-openings:
-
-- Liquid leaves when the sloshing surface rises above the lowest point of a rim: a weir over the edge, a glugging
-  orifice once the opening is under the surface, slower for viscous liquids. Pouring stops when only the film that
-  surface tension holds (2 mm) is left above the rim. There is no refill.
-- The stream falls under gravity. Assign **Floor** (e.g. the table) to end it there; otherwise it falls 1 m below the
-  container.
-- A stream that falls into another container's opening fills it, and a full container runs over its rim. Receivers are
-  found through their trigger `PickProxy` on the `TankPick` layer, so every container that should catch liquid needs
-  one (the prefabs have it).
-- `PouredVolume`, `DeliveredVolume`, `LostVolume` and `AirborneVolume` keep account of every drop (poured = delivered +
-  lost + airborne).
-
-Splash droplets (`LiquidSplash`) leave a container only through its openings and stop at its glass.
+`LiquidPour` (on the Tank, Bottle and Cup prefab roots, next to `LiquidSlosh`) lets liquid out through the openings.
+Liquid leaves when the sloshing surface rises above the lowest point of a rim. It flows as a weir over the edge, or as
+a glugging orifice once the opening is under the surface, and more slowly for viscous liquids. Pouring stops when only
+the film that surface tension holds (2 mm) is left above the rim. The poured liquid is not drawn and does not refill
+anything. `PouredVolume` totals it and `IsPouring` reports this frame.
 
 Scripts can change the amount of liquid directly with `LiquidSlosh.AddLiquid(m³)` and `RemoveLiquid(m³)` (both return
 how much was actually added or removed), or read `LiquidVolume` and `MaximumVolume`. `FillLevel01` stays the fill

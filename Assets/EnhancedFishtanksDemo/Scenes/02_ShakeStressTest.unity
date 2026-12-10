@@ -645,11 +645,6 @@ PrefabInstance:
       propertyPath: m_Name
       value: Tank
       objectReference: {fileID: 0}
-    - target: {fileID: 7982623314456530273, guid: e42fecb1477d64d209697da149383a78,
-        type: 3}
-      propertyPath: _floor
-      value: 
-      objectReference: {fileID: 1727153880}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects:

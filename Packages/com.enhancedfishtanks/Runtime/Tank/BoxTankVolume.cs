@@ -31,8 +31,8 @@ namespace EnhancedFishtanks.Tank
         [SerializeField]
         private Vector3 _innerSize = new Vector3(1.0f, 0.6f, 0.5f);
 
-        [Tooltip("Faces with no glass: liquid pours out through them and spray can fly through them. Re-bake the " +
-                 "container meshes after changing this so the glass matches.")]
+        [Tooltip("Faces with no glass: liquid pours out through them. Re-bake the container meshes after changing " +
+                 "this so the glass matches.")]
         [SerializeField]
         private BoxFaces _openFaces = BoxFaces.Top;
 

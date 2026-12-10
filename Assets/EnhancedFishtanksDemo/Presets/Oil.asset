@@ -23,5 +23,3 @@ MonoBehaviour:
   _restFoam: 0
   _foamLifetime: 0.8
   _foamHeadThickness: 0.001
-  _fizzRate: 0
-  _bubbleRadius: 0.0006

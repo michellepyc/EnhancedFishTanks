@@ -42,6 +42,36 @@ water.KeepInside(ref position, ref velocity, 0.03f);                            
 
 Sizes are in metres: the default tank is 1.0 × 0.6 × 0.5 m, the bottle 25 cm tall, the cup 10 cm.
 
+## Open faces and pouring
+
+Every container knows its openings (`ITankOpenings`, optional beside the three interfaces above): a cup's mouth and a
+bottle's neck come from the lathe profile, and a box tank has an **Open Faces** setting (top only by default; any of
+the six faces can be opened). After changing the open faces, re-bake the container meshes
+(select the container, then **Tools › Enhanced Fishtanks › Bake Container Meshes For Selection**) so the glass matches.
+
+`LiquidPour` (on a `Pour` child with a ParticleSystem in the Tank, Bottle and Cup prefabs) pours out through the
+openings:
+
+- Liquid leaves when the sloshing surface rises above the lowest point of a rim: a weir over the edge, a glugging
+  orifice once the opening is under the surface, slower for viscous liquids. Pouring stops when only the film that
+  surface tension holds (2 mm) is left above the rim. There is no refill.
+- The stream falls under gravity. Assign **Floor** (e.g. the table) to end it there; otherwise it falls 1 m below the
+  container.
+- A stream that falls into another container's opening fills it, and a full container runs over its rim. Receivers are
+  found through their trigger `PickProxy` on the `TankPick` layer, so every container that should catch liquid needs
+  one (the prefabs have it).
+- `PouredVolume`, `DeliveredVolume`, `LostVolume` and `AirborneVolume` keep account of every drop (poured = delivered +
+  lost + airborne).
+
+Splash droplets (`LiquidSplash`) leave a container only through its openings and stop at its glass.
+
+Scripts can change the amount of liquid directly with `LiquidSlosh.AddLiquid(m³)` and `RemoveLiquid(m³)` (both return
+how much was actually added or removed), or read `LiquidVolume` and `MaximumVolume`. `FillLevel01` stays the fill
+fraction of the upright container.
+
+To pour by hand, lift a container with a left-drag and tilt it with the arrow keys or a right-drag. `TankDragController`
+limits the tilt to **Max Tilt Degrees** (50° by default, up to 150°); a bottle needs more than 90° to pour.
+
 ## Assemblies
 
 | Assembly | Contents |

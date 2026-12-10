@@ -288,6 +288,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _innerSize: {x: 1, y: 0.6, z: 0.5}
+  _openFaces: 1
 --- !u!114 &5647519194016089226
 MonoBehaviour:
   m_ObjectHideFlags: 0

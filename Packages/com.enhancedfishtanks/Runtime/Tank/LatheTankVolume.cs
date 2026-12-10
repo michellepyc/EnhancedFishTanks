@@ -20,7 +20,7 @@ namespace EnhancedFishtanks.Tank
     /// </para>
     /// </remarks>
     [DisallowMultipleComponent]
-    public sealed class LatheTankVolume : MonoBehaviour, ITankVolume
+    public sealed class LatheTankVolume : MonoBehaviour, ITankVolume, ITankOpenings
     {
         private const float ScaleTolerance = 1e-3f;
 
@@ -82,6 +82,18 @@ namespace EnhancedFishtanks.Tank
         {
             Refresh();
             return LatheMath.RadiusAt(_radii, _height, y);
+        }
+
+        /// <inheritdoc />
+        /// <remarks>A lathed container is open at the top only: a cup's mouth or a bottle's neck.</remarks>
+        public int OpeningCount => 1;
+
+        /// <inheritdoc />
+        public ContainerOpening GetOpening(int index)
+        {
+            float height = Height;
+            return ContainerOpening.Circle(new Vector3(0f, height, 0f), Vector3.up, Vector3.right, Vector3.forward,
+                RadiusAt(height));
         }
 
         /// <summary>Packs the radii for the liquid shaders (see <see cref="LatheProfile.Pack"/>).</summary>

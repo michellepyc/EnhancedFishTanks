@@ -19,7 +19,7 @@ namespace EnhancedFishtanks.Tank
     /// </para>
     /// </remarks>
     [DisallowMultipleComponent]
-    public sealed class BoxTankVolume : MonoBehaviour, ITankVolume
+    public sealed class BoxTankVolume : MonoBehaviour, ITankVolume, ITankOpenings
     {
         /// <summary>Smallest allowed inner dimension (m); below 1 cm the liquid and slosh maths degenerate.</summary>
         public const float MinimumInnerDimension = 0.01f;
@@ -31,6 +31,11 @@ namespace EnhancedFishtanks.Tank
         [SerializeField]
         private Vector3 _innerSize = new Vector3(1.0f, 0.6f, 0.5f);
 
+        [Tooltip("Faces with no glass: liquid pours out through them and spray can fly through them. Re-bake the " +
+                 "container meshes after changing this so the glass matches.")]
+        [SerializeField]
+        private BoxFaces _openFaces = BoxFaces.Top;
+
         private bool _hasWarnedAboutScale;
         private bool _hasWarnedAboutRandom;
 
@@ -39,6 +44,22 @@ namespace EnhancedFishtanks.Tank
         {
             get => _innerSize;
             set => _innerSize = ClampSize(value);
+        }
+
+        /// <summary>Faces of the box that have no glass.</summary>
+        public BoxFaces OpenFaces
+        {
+            get => _openFaces;
+            set => _openFaces = value;
+        }
+
+        /// <inheritdoc />
+        public int OpeningCount => OpeningMath.FaceCount(_openFaces);
+
+        /// <inheritdoc />
+        public ContainerOpening GetOpening(int index)
+        {
+            return OpeningMath.BoxOpening(HalfExtents, _openFaces, index);
         }
 
         /// <summary>Half of <see cref="InnerSize"/>, in metres.</summary>

@@ -65,11 +65,13 @@ namespace EnhancedFishtanks.Tests
             Mesh mesh = BoxContainerMesh.CreateGlassMesh(InnerSize, Wall);
             try
             {
-                AssertVector(BoxContainerMesh.OuterSizeFor(InnerSize, Wall), mesh.bounds.size);
+                Vector3 outer = BoxContainerMesh.OuterSizeFor(InnerSize, Wall);
+                AssertVector(outer, mesh.bounds.size);
                 Assert.AreEqual(-0.5f * Wall, mesh.bounds.center.y, Tolerance);
-                // 5 outer + 5 inner + 4 rim quads.
-                Assert.AreEqual(28, mesh.triangles.Length / 3);
                 MeshAssert.AssertClosed(mesh);
+                // The glass solid is the outer box minus the inner one (the open top adds no glass above the rim).
+                float glass = outer.x * outer.y * outer.z - InnerSize.x * InnerSize.y * InnerSize.z;
+                Assert.AreEqual(glass, MeshAssert.SignedVolume(mesh), 1e-3f * glass);
             }
             finally
             {
@@ -118,6 +120,40 @@ namespace EnhancedFishtanks.Tests
                 }
 
                 Assert.AreEqual(8, innerSideFaces);
+            }
+            finally
+            {
+                Object.DestroyImmediate(mesh);
+            }
+        }
+
+        [Test]
+        public void GlassMesh_WithAnOpenSide_HasNoGlassThere_AndStaysClosed()
+        {
+            const BoxFaces faces = BoxFaces.Top | BoxFaces.PositiveX;
+            Mesh mesh = BoxContainerMesh.CreateGlassMesh(InnerSize, Wall, faces);
+            try
+            {
+                Vector3 half = 0.5f * InnerSize;
+                Vector3 outer = BoxContainerMesh.OuterSizeFor(InnerSize, Wall, faces);
+                // One wall across X (the −X side only), one below, two across Z.
+                AssertVector(InnerSize + new Vector3(Wall, Wall, 2f * Wall), outer);
+                AssertVector(outer, mesh.bounds.size);
+                AssertVector(BoxContainerMesh.OuterCenterFor(Wall, faces), mesh.bounds.center);
+                MeshAssert.AssertClosed(mesh);
+                float glass = outer.x * outer.y * outer.z - InnerSize.x * InnerSize.y * InnerSize.z;
+                Assert.AreEqual(glass, MeshAssert.SignedVolume(mesh), 1e-3f * glass);
+
+                // Nothing covers the +X opening: no triangle in the x = h plane inside the inner rectangle.
+                Vector3[] vertices = mesh.vertices;
+                int[] triangles = mesh.triangles;
+                for (int t = 0; t < triangles.Length; t += 3)
+                {
+                    Vector3 centroid = (vertices[triangles[t]] + vertices[triangles[t + 1]] + vertices[triangles[t + 2]]) / 3f;
+                    bool inOpening = Mathf.Abs(centroid.x - half.x) < Tolerance && Mathf.Abs(centroid.y) < half.y - Tolerance &&
+                                     Mathf.Abs(centroid.z) < half.z - Tolerance;
+                    Assert.IsFalse(inOpening, $"triangle covers the +X opening at {centroid}");
+                }
             }
             finally
             {

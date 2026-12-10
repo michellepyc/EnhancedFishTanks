@@ -6,15 +6,15 @@ using UnityEngine.Rendering;
 namespace EnhancedFishtanks.Containers
 {
     /// <summary>
-    /// Generates the two meshes a rectangular tank is drawn with: the closed liquid volume and the open-top glass
-    /// shell around it, both sized from the tank's <see cref="BoxTankVolume"/>.
+    /// Generates the two meshes a rectangular tank is drawn with: the closed liquid volume and the glass shell around
+    /// it, open at the tank's open faces (the top by default), both from the tank's <see cref="BoxTankVolume"/>.
     /// </summary>
     /// <remarks>
     /// <para>
     /// The liquid mesh is the inner volume exactly: a closed box (top cap included), because the liquid shaders
     /// draw its front faces for the water body and its back faces for the free surface. The glass shell wraps it
-    /// with walls and a floor <see cref="WallThickness"/> thick and an open top, so the liquid sits inset from the
-    /// outside of the glass by one wall thickness.
+    /// with walls <see cref="WallThickness"/> thick on every closed face and none on the open faces, so the liquid
+    /// sits inset from the outside of the glass by one wall thickness.
     /// </para>
     /// <para>
     /// Meshes are not generated at runtime. The editor's "Bake Container Meshes" command calls
@@ -65,11 +65,14 @@ namespace EnhancedFishtanks.Containers
         /// <summary>Inner size of the tank this component belongs to (from its <see cref="BoxTankVolume"/>).</summary>
         public Vector3 InnerSize => GetComponent<BoxTankVolume>().InnerSize;
 
-        /// <summary>Outer size of the glass shell: inner size plus a wall on each side and the floor below.</summary>
-        public Vector3 OuterSize => OuterSizeFor(InnerSize, _wallThickness);
+        /// <summary>Open faces of the tank this component belongs to (from its <see cref="BoxTankVolume"/>).</summary>
+        public BoxFaces OpenFaces => GetComponent<BoxTankVolume>().OpenFaces;
 
-        /// <summary>Centre of the glass shell's outer box in tank space (lower than the origin by half the floor).</summary>
-        public Vector3 OuterCenter => new Vector3(0f, -0.5f * _wallThickness, 0f);
+        /// <summary>Outer size of the glass shell: inner size plus a wall on each closed face.</summary>
+        public Vector3 OuterSize => OuterSizeFor(InnerSize, _wallThickness, OpenFaces);
+
+        /// <summary>Centre of the glass shell's outer box in tank space (shifted towards the closed faces).</summary>
+        public Vector3 OuterCenter => OuterCenterFor(_wallThickness, OpenFaces);
 
         /// <inheritdoc />
         public Mesh CreateLiquidMesh()
@@ -80,14 +83,31 @@ namespace EnhancedFishtanks.Containers
         /// <inheritdoc />
         public Mesh CreateGlassMesh()
         {
-            return CreateGlassMesh(InnerSize, _wallThickness);
+            return CreateGlassMesh(InnerSize, _wallThickness, OpenFaces);
         }
 
-        /// <summary>Outer size of a shell around <paramref name="innerSize"/> with walls <paramref name="wall"/> thick.</summary>
+        /// <summary>Outer size of an open-top shell around <paramref name="innerSize"/> with walls <paramref name="wall"/> thick.</summary>
         public static Vector3 OuterSizeFor(Vector3 innerSize, float wall)
         {
-            // Two walls across X and Z, one floor (the top is open).
-            return innerSize + new Vector3(2f * wall, wall, 2f * wall);
+            return OuterSizeFor(innerSize, wall, BoxFaces.Top);
+        }
+
+        /// <summary>Outer size of a shell with a wall <paramref name="wall"/> thick on every face that is not open.</summary>
+        public static Vector3 OuterSizeFor(Vector3 innerSize, float wall, BoxFaces openFaces)
+        {
+            return innerSize + wall * new Vector3(
+                ClosedCount(openFaces, BoxFaces.NegativeX, BoxFaces.PositiveX),
+                ClosedCount(openFaces, BoxFaces.Bottom, BoxFaces.Top),
+                ClosedCount(openFaces, BoxFaces.NegativeZ, BoxFaces.PositiveZ));
+        }
+
+        /// <summary>Centre of the shell's outer box: half a wall towards each closed face whose opposite face is open.</summary>
+        public static Vector3 OuterCenterFor(float wall, BoxFaces openFaces)
+        {
+            return 0.5f * wall * new Vector3(
+                Closed(openFaces, BoxFaces.PositiveX) - Closed(openFaces, BoxFaces.NegativeX),
+                Closed(openFaces, BoxFaces.Top) - Closed(openFaces, BoxFaces.Bottom),
+                Closed(openFaces, BoxFaces.PositiveZ) - Closed(openFaces, BoxFaces.NegativeZ));
         }
 
         /// <summary>
@@ -110,59 +130,130 @@ namespace EnhancedFishtanks.Containers
             return builder.ToMesh("LiquidVolume");
         }
 
-        /// <summary>
-        /// An open-top glass shell around the inner volume: outer walls and floor (normals out), inner walls and
-        /// floor (normals in, towards the liquid), and a rim across the top of the walls. The shell is a closed
-        /// solid, so transparent back-face culling shows both glass surfaces correctly.
-        /// </summary>
+        /// <summary>An open-top glass shell around the inner volume (see the overload with open faces).</summary>
         public static Mesh CreateGlassMesh(Vector3 innerSize, float wall)
         {
+            return CreateGlassMesh(innerSize, wall, BoxFaces.Top);
+        }
+
+        /// <summary>
+        /// A glass shell around the inner volume with a wall <paramref name="wall"/> thick on every face that is not
+        /// in <paramref name="openFaces"/>: a closed solid (outer skin with normals out, inner skin facing the liquid,
+        /// and rims framing each opening), so transparent back-face culling shows both glass surfaces correctly.
+        /// </summary>
+        /// <remarks>
+        /// Built on a grid: along each axis the shell spans the inner interval [−h, h] plus a wall layer on each
+        /// closed side, giving at most 3 × 3 × 3 cells. Every cell except the inner one is glass, and a quad is
+        /// emitted wherever glass meets air (the inside, an opening, or the outside). Neighbouring quads share whole
+        /// edges, so the shell has no T-junctions that could show hairline cracks. With only the top open this is the
+        /// usual open tank (walls and floor, a rim across the top of the walls).
+        /// </remarks>
+        public static Mesh CreateGlassMesh(Vector3 innerSize, float wall, BoxFaces openFaces)
+        {
             wall = Mathf.Max(wall, MinimumWallThickness);
-            Vector3 hi = 0.5f * innerSize;
-            float top = hi.y;
-            float outerBottom = -hi.y - wall;
-            float ox = hi.x + wall;
-            float oz = hi.z + wall;
+            Vector3 h = 0.5f * innerSize;
+            float[] xs = AxisPlanes(h.x, wall, openFaces, BoxFaces.NegativeX, BoxFaces.PositiveX, out int innerX);
+            float[] ys = AxisPlanes(h.y, wall, openFaces, BoxFaces.Bottom, BoxFaces.Top, out int innerY);
+            float[] zs = AxisPlanes(h.z, wall, openFaces, BoxFaces.NegativeZ, BoxFaces.PositiveZ, out int innerZ);
+            int nx = xs.Length - 1;
+            int ny = ys.Length - 1;
+            int nz = zs.Length - 1;
 
-            var builder = new QuadBuilder(14);
+            bool IsGlass(int i, int j, int k)
+            {
+                bool inGrid = i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz;
+                return inGrid && !(i == innerX && j == innerY && k == innerZ);
+            }
 
-            // Outer skin: four walls from the outer floor to the rim, and the outer floor.
-            builder.AddQuad(new Vector3(ox, outerBottom, -oz), new Vector3(ox, top, -oz),
-                new Vector3(ox, top, oz), new Vector3(ox, outerBottom, oz), Vector3.right);
-            builder.AddQuad(new Vector3(-ox, outerBottom, oz), new Vector3(-ox, top, oz),
-                new Vector3(-ox, top, -oz), new Vector3(-ox, outerBottom, -oz), Vector3.left);
-            builder.AddQuad(new Vector3(ox, outerBottom, oz), new Vector3(ox, top, oz),
-                new Vector3(-ox, top, oz), new Vector3(-ox, outerBottom, oz), Vector3.forward);
-            builder.AddQuad(new Vector3(-ox, outerBottom, -oz), new Vector3(-ox, top, -oz),
-                new Vector3(ox, top, -oz), new Vector3(ox, outerBottom, -oz), Vector3.back);
-            builder.AddQuad(new Vector3(-ox, outerBottom, -oz), new Vector3(ox, outerBottom, -oz),
-                new Vector3(ox, outerBottom, oz), new Vector3(-ox, outerBottom, oz), Vector3.down);
+            var builder = new QuadBuilder(64);
+            for (int i = 0; i < nx; i++)
+            {
+                for (int j = 0; j < ny; j++)
+                {
+                    for (int k = 0; k < nz; k++)
+                    {
+                        if (!IsGlass(i, j, k))
+                        {
+                            continue;
+                        }
 
-            // Inner skin: the same five faces of the inner box, facing inwards (towards the liquid).
-            builder.AddQuad(new Vector3(hi.x, -hi.y, hi.z), new Vector3(hi.x, top, hi.z),
-                new Vector3(hi.x, top, -hi.z), new Vector3(hi.x, -hi.y, -hi.z), Vector3.left);
-            builder.AddQuad(new Vector3(-hi.x, -hi.y, -hi.z), new Vector3(-hi.x, top, -hi.z),
-                new Vector3(-hi.x, top, hi.z), new Vector3(-hi.x, -hi.y, hi.z), Vector3.right);
-            builder.AddQuad(new Vector3(-hi.x, -hi.y, hi.z), new Vector3(-hi.x, top, hi.z),
-                new Vector3(hi.x, top, hi.z), new Vector3(hi.x, -hi.y, hi.z), Vector3.back);
-            builder.AddQuad(new Vector3(hi.x, -hi.y, -hi.z), new Vector3(hi.x, top, -hi.z),
-                new Vector3(-hi.x, top, -hi.z), new Vector3(-hi.x, -hi.y, -hi.z), Vector3.forward);
-            builder.AddQuad(new Vector3(-hi.x, -hi.y, hi.z), new Vector3(hi.x, -hi.y, hi.z),
-                new Vector3(hi.x, -hi.y, -hi.z), new Vector3(-hi.x, -hi.y, -hi.z), Vector3.up);
+                        float x0 = xs[i], x1 = xs[i + 1], y0 = ys[j], y1 = ys[j + 1], z0 = zs[k], z1 = zs[k + 1];
+                        if (!IsGlass(i + 1, j, k))
+                        {
+                            builder.AddQuad(new Vector3(x1, y0, z0), new Vector3(x1, y1, z0), new Vector3(x1, y1, z1),
+                                new Vector3(x1, y0, z1), Vector3.right);
+                        }
 
-            // Rim: four mitred trapezoids across the top of the walls, between the inner and outer rectangles.
-            // Mitring (rather than overlapping strips) makes every rim edge coincide exactly with a full wall
-            // edge, so the shell has no T-junctions that could show hairline cracks.
-            builder.AddQuad(new Vector3(hi.x, top, -hi.z), new Vector3(hi.x, top, hi.z),
-                new Vector3(ox, top, oz), new Vector3(ox, top, -oz), Vector3.up);
-            builder.AddQuad(new Vector3(-hi.x, top, hi.z), new Vector3(-hi.x, top, -hi.z),
-                new Vector3(-ox, top, -oz), new Vector3(-ox, top, oz), Vector3.up);
-            builder.AddQuad(new Vector3(hi.x, top, hi.z), new Vector3(-hi.x, top, hi.z),
-                new Vector3(-ox, top, oz), new Vector3(ox, top, oz), Vector3.up);
-            builder.AddQuad(new Vector3(-hi.x, top, -hi.z), new Vector3(hi.x, top, -hi.z),
-                new Vector3(ox, top, -oz), new Vector3(-ox, top, -oz), Vector3.up);
+                        if (!IsGlass(i - 1, j, k))
+                        {
+                            builder.AddQuad(new Vector3(x0, y0, z0), new Vector3(x0, y1, z0), new Vector3(x0, y1, z1),
+                                new Vector3(x0, y0, z1), Vector3.left);
+                        }
+
+                        if (!IsGlass(i, j + 1, k))
+                        {
+                            builder.AddQuad(new Vector3(x0, y1, z0), new Vector3(x1, y1, z0), new Vector3(x1, y1, z1),
+                                new Vector3(x0, y1, z1), Vector3.up);
+                        }
+
+                        if (!IsGlass(i, j - 1, k))
+                        {
+                            builder.AddQuad(new Vector3(x0, y0, z0), new Vector3(x1, y0, z0), new Vector3(x1, y0, z1),
+                                new Vector3(x0, y0, z1), Vector3.down);
+                        }
+
+                        if (!IsGlass(i, j, k + 1))
+                        {
+                            builder.AddQuad(new Vector3(x0, y0, z1), new Vector3(x1, y0, z1), new Vector3(x1, y1, z1),
+                                new Vector3(x0, y1, z1), Vector3.forward);
+                        }
+
+                        if (!IsGlass(i, j, k - 1))
+                        {
+                            builder.AddQuad(new Vector3(x0, y0, z0), new Vector3(x1, y0, z0), new Vector3(x1, y1, z0),
+                                new Vector3(x0, y1, z0), Vector3.back);
+                        }
+                    }
+                }
+            }
 
             return builder.ToMesh("GlassShell");
+        }
+
+        /// <summary>
+        /// Cell boundaries along one axis: −h − wall (if the negative face is closed), −h, h, h + wall (if the
+        /// positive face is closed). <paramref name="innerIndex"/> is the index of the [−h, h] interval.
+        /// </summary>
+        private static float[] AxisPlanes(float half, float wall, BoxFaces openFaces, BoxFaces negative,
+            BoxFaces positive, out int innerIndex)
+        {
+            bool negativeClosed = (openFaces & negative) == 0;
+            bool positiveClosed = (openFaces & positive) == 0;
+            var planes = new List<float>(4);
+            if (negativeClosed)
+            {
+                planes.Add(-half - wall);
+            }
+
+            innerIndex = planes.Count;
+            planes.Add(-half);
+            planes.Add(half);
+            if (positiveClosed)
+            {
+                planes.Add(half + wall);
+            }
+
+            return planes.ToArray();
+        }
+
+        private static float Closed(BoxFaces openFaces, BoxFaces face)
+        {
+            return (openFaces & face) == 0 ? 1f : 0f;
+        }
+
+        private static float ClosedCount(BoxFaces openFaces, BoxFaces negative, BoxFaces positive)
+        {
+            return Closed(openFaces, negative) + Closed(openFaces, positive);
         }
 
         private void OnValidate()

@@ -229,6 +229,7 @@ GameObject:
   - component: {fileID: 5647519194016089226}
   - component: {fileID: 6406244434511365957}
   - component: {fileID: 8546703161836775045}
+  - component: {fileID: 7045514413448066892}
   m_Layer: 0
   m_Name: Tank
   m_TagString: Untagged
@@ -355,6 +356,19 @@ MonoBehaviour:
   _landingSplash: 0.3
   _rotationCoupling: 0.5
   _maxSlopeDegrees: 20
+--- !u!114 &7045514413448066892
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5076179291355924444}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 908d21230a6e148c8a7134cb0217d9e2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _surfaceClearance: 0.01
 --- !u!1 &5667824311264788424
 GameObject:
   m_ObjectHideFlags: 0
@@ -5202,6 +5216,7 @@ MonoBehaviour:
   _shakeBubbleRate: 200
   _landingBubbles: 120
   _visualScale: 4
+  _clingingBubbles: 12
   _seed: 1
 --- !u!1 &6011126466428826747
 GameObject:

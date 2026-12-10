@@ -5013,6 +5013,7 @@ MonoBehaviour:
   _shakeBubbleRate: 60
   _landingBubbles: 40
   _visualScale: 4
+  _clingingBubbles: 12
   _seed: 1
 --- !u!1 &3117481647180501835
 GameObject:
@@ -10040,6 +10041,7 @@ GameObject:
   - component: {fileID: 7377917267231975254}
   - component: {fileID: 1809005691484683590}
   - component: {fileID: 9117321595330108606}
+  - component: {fileID: 5560942481871280035}
   m_Layer: 0
   m_Name: Bottle
   m_TagString: Untagged
@@ -10166,6 +10168,19 @@ MonoBehaviour:
   _dragBounds:
     m_Center: {x: 0, y: 0, z: 0}
     m_Extent: {x: 0.6, y: 0.3, z: 0.3}
+--- !u!114 &5560942481871280035
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5382834376178534963}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 908d21230a6e148c8a7134cb0217d9e2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _surfaceClearance: 0.01
 --- !u!1 &6437954374222691445
 GameObject:
   m_ObjectHideFlags: 0

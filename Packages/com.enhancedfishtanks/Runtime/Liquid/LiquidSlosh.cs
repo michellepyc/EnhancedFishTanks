@@ -320,7 +320,7 @@ namespace EnhancedFishtanks.Liquid
 
         /// <summary>
         /// Raised when liquid that had lifted off the floor lands again, with the impact speed (m/s, relative to the
-        /// container). Cosmetic effects (foam, bubbles) use it for a splash burst.
+        /// container). Cosmetic effects (foam, spray) use it for a splash burst.
         /// </summary>
         public event Action<LiquidSlosh, float> Landed;
 

@@ -53,9 +53,6 @@ namespace EnhancedFishtanks.Liquid
         // Foam whipped up by shaking appears within about this time (s); it dies down over the preset's lifetime.
         private const float FoamAttackTime = 0.05f;
 
-        // Foam added by each bubble popping at the surface (a steady 60/s fizz keeps a soda's head topped up).
-        private const float FoamPerPoppedBubble = 0.003f;
-
         // Without a preset: no resting foam, water-like lifetime and head.
         private const float DefaultFoamLifetime = 1.2f;
         private const float DefaultFoamHeadThickness = 0.002f;
@@ -85,7 +82,6 @@ namespace EnhancedFishtanks.Liquid
         private LatheTankVolume _lathe;
         private LiquidSlosh _slosh;
         private ITankMotionSource _motion;
-        private LiquidBubbles _bubbles;
         private Material _surfaceMaterial;
         private Material _bodyMaterial;
         private Material _glassMaterial;
@@ -115,8 +111,6 @@ namespace EnhancedFishtanks.Liquid
             _slosh = GetComponentInParent<LiquidSlosh>();
             // Optional: the tank's agitation drives the cosmetic ripples. Without it they stay at their idle level.
             _motion = GetComponentInParent<ITankMotionSource>();
-            // Optional: bubbles popping at the surface feed the foam.
-            _bubbles = _slosh != null ? _slosh.GetComponentInChildren<LiquidBubbles>() : null;
 
             string missing = _surfaceRenderer == null ? "Surface Renderer"
                 : _bodyRenderer == null ? "Body Renderer"
@@ -208,11 +202,6 @@ namespace EnhancedFishtanks.Liquid
             {
                 _slosh.Landed += HandleLanded;
             }
-
-            if (_bubbles != null)
-            {
-                _bubbles.BubblesPopped += HandleBubblesPopped;
-            }
         }
 
         private void OnDisable()
@@ -221,16 +210,6 @@ namespace EnhancedFishtanks.Liquid
             {
                 _slosh.Landed -= HandleLanded;
             }
-
-            if (_bubbles != null)
-            {
-                _bubbles.BubblesPopped -= HandleBubblesPopped;
-            }
-        }
-
-        private void HandleBubblesPopped(LiquidBubbles bubbles, int count)
-        {
-            _foamBurst = Mathf.Clamp01(_foamBurst + count * FoamPerPoppedBubble);
         }
 
         private void HandleLanded(LiquidSlosh slosh, float impactSpeed)

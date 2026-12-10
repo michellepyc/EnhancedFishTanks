@@ -26,13 +26,6 @@ namespace EnhancedFishtanks
     /// that grows with the impact speed. The renderer smooths the amount with a fast attack and the preset's
     /// foam lifetime as release.
     /// </para>
-    /// <para>
-    /// Bubbles: small bubbles rise at their Stokes terminal speed v = g·r²/(9ν) (buoyancy against viscous drag on a
-    /// sphere, density of air neglected; Batchelor, An Introduction to Fluid Dynamics, §4.9). In water a 0.5 mm
-    /// bubble would reach about 0.27 m/s, beyond the regime where Stokes drag holds, so the speed is capped at the
-    /// measured terminal speed of millimetre bubbles, about 0.25 m/s. In honey the same bubble barely moves
-    /// (≈ 0.1 mm/s), so bubbles hang in it: a visible viscosity cue.
-    /// </para>
     /// </remarks>
     public static class LiquidEffectsMath
     {
@@ -62,9 +55,6 @@ namespace EnhancedFishtanks
 
         /// <summary>Kinematic viscosity (m²/s) at which the spray is halved: viscous liquids hold together.</summary>
         public const float SprayHalfViscosity = 2e-5f;
-
-        /// <summary>Highest bubble rise speed (m/s): about the measured terminal speed of millimetre air bubbles in water.</summary>
-        public const float MaxBubbleRiseSpeed = 0.25f;
 
         /// <summary>Width (m) of the foam band at the walls with no foam: the meniscus line.</summary>
         public const float MeniscusWidth = 0.0015f;
@@ -108,31 +98,6 @@ namespace EnhancedFishtanks
         {
             float width = MeniscusWidth + FoamBandWidthPerAmount * Mathf.Clamp01(amount);
             return Mathf.Min(width, Mathf.Max(halfWidth, 0f) / 3f);
-        }
-
-        /// <summary>
-        /// Rise speed (m/s) of a small bubble of radius <paramref name="radius"/> (m) in a liquid of kinematic
-        /// viscosity <paramref name="kinematicViscosity"/> (m²/s): Stokes' g·r²/(9ν), capped at
-        /// <see cref="MaxBubbleRiseSpeed"/>.
-        /// </summary>
-        public static float BubbleRiseSpeed(float radius, float kinematicViscosity)
-        {
-            float r = Mathf.Max(radius, 0f);
-            float stokes = SloshMath.Gravity * r * r / (9f * Mathf.Max(kinematicViscosity, 1e-8f));
-            return Mathf.Min(stokes, MaxBubbleRiseSpeed);
-        }
-
-        /// <summary>
-        /// Bubbles per second: the liquid's steady fizz plus air whipped in by shaking, which starts above
-        /// <see cref="FoamAgitationThreshold"/> and reaches <paramref name="shakeRate"/> at agitation level 1.
-        /// </summary>
-        /// <param name="fizzRate">The preset's steady fizz (bubbles/s; 0 for still liquids).</param>
-        /// <param name="shakeRate">Bubbles/s at full agitation (set per container size).</param>
-        /// <param name="agitationLevel">See <see cref="AgitationLevel"/> (0–1).</param>
-        public static float BubbleRate(float fizzRate, float shakeRate, float agitationLevel)
-        {
-            float whipped = Mathf.Max(agitationLevel - FoamAgitationThreshold, 0f) / (1f - FoamAgitationThreshold);
-            return Mathf.Max(fizzRate, 0f) + Mathf.Max(shakeRate, 0f) * whipped;
         }
 
         /// <summary>

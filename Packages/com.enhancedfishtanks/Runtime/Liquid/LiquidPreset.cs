@@ -66,14 +66,6 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _foamHeadThickness = 0.002f;
 
-        [Tooltip("Bubbles rising steadily from the bottom and walls, per second (carbonation). 0 for still liquids.")]
-        [SerializeField]
-        private float _fizzRate;
-
-        [Tooltip("Typical bubble radius (m). Sets how fast bubbles rise through this liquid (Stokes).")]
-        [SerializeField]
-        private float _bubbleRadius = 0.0006f;
-
         /// <summary>Kinematic viscosity ν (m²/s).</summary>
         public float KinematicViscosity => _kinematicViscosity;
 
@@ -107,12 +99,6 @@ namespace EnhancedFishtanks.Liquid
         /// <summary>Foam head thickness at full foam (m).</summary>
         public float FoamHeadThickness => _foamHeadThickness;
 
-        /// <summary>Steady fizz (bubbles/s).</summary>
-        public float FizzRate => _fizzRate;
-
-        /// <summary>Typical bubble radius (m).</summary>
-        public float BubbleRadius => _bubbleRadius;
-
         /// <summary>
         /// Increases every time the preset is edited in the Inspector, so renderers using it can re-apply the new
         /// values while the game runs.
@@ -144,10 +130,6 @@ namespace EnhancedFishtanks.Liquid
             _foamLifetime = Mathf.Clamp(_foamLifetime, 0.05f, 60f);
             // A head of more than 5 cm would swallow a whole cup.
             _foamHeadThickness = Mathf.Clamp(_foamHeadThickness, 0f, 0.05f);
-            // Above 500/s even a big tank would hit its particle cap within a second.
-            _fizzRate = Mathf.Clamp(_fizzRate, 0f, 500f);
-            // 0.1 mm bubbles are invisible at demo distances; 5 mm ones would no longer be small round bubbles.
-            _bubbleRadius = Mathf.Clamp(_bubbleRadius, 0.0001f, 0.005f);
             Revision++;
         }
 

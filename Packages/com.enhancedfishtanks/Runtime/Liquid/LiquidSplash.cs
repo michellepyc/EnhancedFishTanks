@@ -5,7 +5,9 @@ namespace EnhancedFishtanks.Liquid
     /// <summary>
     /// Cosmetic spray: droplets thrown up where the sloshing surface runs up a wall fast, and a crown of droplets
     /// when liquid that lifted off the floor lands again. Droplets fly under gravity and disappear when they fall back
-    /// into the liquid (or far below the container). Viscous liquids barely splash.
+    /// into the liquid (or far below the container). They leave the container only through its openings: a droplet
+    /// that reaches the glass (a closed bottle's shoulder, a lid) stops there, and one that falls into another
+    /// container's opening disappears into it. Viscous liquids barely splash.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -20,6 +22,11 @@ namespace EnhancedFishtanks.Liquid
     /// <see cref="LiquidEffectsMath.SprayRate"/>, launched upwards at about the run-up speed, slightly inwards, plus
     /// the container's own velocity. Emission uses <see cref="ParticleSystem.Emit(ParticleSystem.EmitParams, int)"/>
     /// and a preallocated particle buffer: nothing is allocated per frame.
+    /// </para>
+    /// <para>
+    /// Each droplet's last step is checked against its own container and the other containers nearby
+    /// (<see cref="ContainerCrossing"/>): crossing a wall anywhere but an opening means it hit the glass and runs down
+    /// it, so it is removed.
     /// </para>
     /// </remarks>
     [DisallowMultipleComponent]
@@ -65,6 +72,12 @@ namespace EnhancedFishtanks.Liquid
         private ParticleSystem.Particle[] _particles;
         private LiquidSlosh _slosh;
         private ITankVolume _volume;
+        private ITankOpenings _openings;
+        private Transform _container;
+        private ContainerCrossing _crossing;
+        private Vector3 _previousPosition;
+        private Quaternion _previousRotation;
+        private bool _hasPreviousPose;
         private ITankMotionSource _motion;
         private System.Random _random;
         private readonly float[] _previousRise = new float[EdgeSamples];
@@ -95,6 +108,10 @@ namespace EnhancedFishtanks.Liquid
                 return;
             }
 
+            // Optional: without known openings droplets are not stopped by the glass.
+            _openings = GetComponentInParent<ITankOpenings>();
+            _container = ((Component)_volume).transform;
+            _crossing = new ContainerCrossing();
             _random = new System.Random(_seed);
             _particles = new ParticleSystem.Particle[_maxDroplets];
             ConfigureParticleSystem();
@@ -126,8 +143,9 @@ namespace EnhancedFishtanks.Liquid
 
         private void HandleReset(LiquidSlosh slosh)
         {
-            // A teleport is not a wave: forget the previous edge heights.
+            // A teleport is not a wave: forget the previous edge heights, and the pose the walls moved from.
             _hasPreviousRise = false;
+            _hasPreviousPose = false;
         }
 
         /// <summary>World-space simulation with gravity, manual emission only, stretched billboards.</summary>
@@ -228,27 +246,76 @@ namespace EnhancedFishtanks.Liquid
             int count = _system.GetParticles(_particles);
             if (count == 0)
             {
+                RememberPose();
                 return;
             }
 
             float lowest = _slosh.BottomPoint.y - FallLimit;
             float surfaceHeight = _slosh.SurfacePoint.y;
+            float deltaTime = Mathf.Max(Time.deltaTime, 1e-4f);
+            FindOtherContainers(count);
+            Quaternion toLocal = Quaternion.Inverse(_container.rotation);
+            // The step's start in the pose the walls had then: a shoved container's wall sweeps into the droplets.
+            Vector3 previousPosition = _hasPreviousPose ? _previousPosition : _container.position;
+            Quaternion toPreviousLocal = Quaternion.Inverse(_hasPreviousPose ? _previousRotation : _container.rotation);
             for (int i = 0; i < count; i++)
             {
                 ParticleSystem.Particle particle = _particles[i];
                 Vector3 position = particle.position;
+                Vector3 before = position - particle.velocity * deltaTime;
+                Vector3 localNow = toLocal * (position - _container.position);
                 bool falling = particle.velocity.y < 0f;
-                bool inside = _volume.SignedDistanceToWall(position, out _) > 0f;
+                bool inside = ContainerCrossing.IsInside(_volume, _container, localNow);
                 bool inLiquid = position.y < surfaceHeight + _slosh.SurfaceHeightOffset(position);
-                if ((falling && inside && inLiquid) || position.y < lowest)
+                bool hitGlass = _openings != null &&
+                                ContainerCrossing.CrossLocal(_openings, _volume, toPreviousLocal * (before - previousPosition),
+                                    localNow) == CrossingKind.HitGlass;
+                if ((falling && inside && inLiquid) || position.y < lowest || hitGlass || IntoOtherContainer(before, position))
                 {
-                    // Back in the liquid, or long gone: remove it.
+                    // Back in the liquid, on the glass, in another container, or long gone: remove it.
                     particle.remainingLifetime = 0f;
                     _particles[i] = particle;
                 }
             }
 
             _system.SetParticles(_particles, count);
+            RememberPose();
+        }
+
+        private void RememberPose()
+        {
+            _previousPosition = _container.position;
+            _previousRotation = _container.rotation;
+            _hasPreviousPose = true;
+        }
+
+        /// <summary>Finds the other containers near the droplets (their bounds, grown a little).</summary>
+        private void FindOtherContainers(int count)
+        {
+            Vector3 min = _particles[0].position;
+            Vector3 max = min;
+            for (int i = 1; i < count; i++)
+            {
+                min = Vector3.Min(min, _particles[i].position);
+                max = Vector3.Max(max, _particles[i].position);
+            }
+
+            _crossing.FindNear(min, max, _slosh);
+        }
+
+        /// <summary>True if the step fell into another container's opening or hit its glass.</summary>
+        private bool IntoOtherContainer(Vector3 before, Vector3 now)
+        {
+            for (int r = 0; r < _crossing.Count; r++)
+            {
+                CrossingKind kind = _crossing.Cross(r, before, now);
+                if (kind == CrossingKind.EnteredThroughOpening || kind == CrossingKind.HitGlass)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

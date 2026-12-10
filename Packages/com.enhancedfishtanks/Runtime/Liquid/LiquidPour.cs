@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using EnhancedFishtanks.Input;
 using UnityEngine;
 
 namespace EnhancedFishtanks.Liquid
@@ -28,11 +27,10 @@ namespace EnhancedFishtanks.Liquid
     /// </para>
     /// <para>
     /// The removed volume is carried by the stream particles (in their custom data), so it is conserved: in the air,
-    /// delivered to a receiving container, or lost on the floor. Receivers are found with one
-    /// <see cref="Physics.OverlapBoxNonAlloc(Vector3, Vector3, Collider[], Quaternion, int, QueryTriggerInteraction)"/>
-    /// per frame on the <see cref="TankDragController.PickLayerName"/> layer (every container's trigger pick proxy);
-    /// a particle whose last step crossed one of a receiver's openings inwards
-    /// (<see cref="OpeningMath.CrossesOpening"/>) is added to it with <see cref="LiquidSlosh.AddLiquid"/>, and one
+    /// delivered to a receiving container, or lost on the floor. Receivers are found with one physics overlap query
+    /// per frame against every container's trigger pick proxy (<see cref="ContainerCrossing"/>); a particle whose
+    /// last step crossed one of a receiver's openings inwards (<see cref="OpeningMath.CrossesOpening"/>) is added to
+    /// it with <see cref="LiquidSlosh.AddLiquid"/> (what a full receiver cannot hold runs over its own rim), and one
     /// that reaches a receiver's inside any other way has hit its glass and runs off. Nothing is allocated per frame.
     /// </para>
     /// </remarks>
@@ -72,8 +70,7 @@ namespace EnhancedFishtanks.Liquid
         // The stream starts just outside the rim so it clears the glass (m).
         private const float RimClearance = 0.004f;
 
-        // Receivers checked per frame, and stream particles emitted per opening per frame at most.
-        private const int MaxReceivers = 8;
+        // Stream particles emitted per opening per frame at most.
         private const int MaxEmitsPerFrame = 24;
 
         [Tooltip("Most stream particles alive at once.")]
@@ -100,17 +97,12 @@ namespace EnhancedFishtanks.Liquid
         private ParticleSystem _system;
         private ParticleSystem.Particle[] _particles;
         private List<Vector4> _volumes;
-        private readonly Collider[] _overlaps = new Collider[MaxReceivers];
-        private readonly LiquidSlosh[] _receivers = new LiquidSlosh[MaxReceivers];
-        private readonly ITankOpenings[] _receiverOpenings = new ITankOpenings[MaxReceivers];
-        private readonly ITankVolume[] _receiverVolumes = new ITankVolume[MaxReceivers];
-        private readonly LiquidPour[] _receiverPours = new LiquidPour[MaxReceivers];
+        private ContainerCrossing _crossing;
         private LiquidSlosh _slosh;
         private ITankOpenings _openings;
         private ITankMotionSource _motion;
         private Transform _container;
         private System.Random _random;
-        private int _pickMask;
         private float _unassignedVolume;
         private float _overflowVolume;
         private float _pendingParticles;
@@ -161,7 +153,7 @@ namespace EnhancedFishtanks.Liquid
             _random = new System.Random(_seed);
             _particles = new ParticleSystem.Particle[_maxParticles];
             _volumes = new List<Vector4>(_maxParticles);
-            _pickMask = LayerMask.GetMask(TankDragController.PickLayerName);
+            _crossing = new ContainerCrossing();
             ConfigureParticleSystem();
         }
 
@@ -396,7 +388,7 @@ namespace EnhancedFishtanks.Liquid
                 return;
             }
 
-            int receivers = FindReceivers(count);
+            FindReceivers(count);
             float deltaTime = Mathf.Max(Time.deltaTime, 1e-4f);
             float floor = _floor != null ? _floor.position.y : _slosh.BottomPoint.y - FallLimit;
             float airborne = 0f;
@@ -407,15 +399,15 @@ namespace EnhancedFishtanks.Liquid
                 Vector3 now = particle.position;
                 Vector3 before = now - particle.velocity * deltaTime;
                 bool gone = false;
-                for (int r = 0; r < receivers && !gone; r++)
+                for (int r = 0; r < _crossing.Count && !gone; r++)
                 {
-                    switch (Arrival(r, before, now))
+                    switch (_crossing.Cross(r, before, now))
                     {
-                        case ArrivalKind.ThroughOpening:
+                        case CrossingKind.EnteredThroughOpening:
                             // Whatever does not fit overflows the receiver's rim (or is lost if it cannot pour).
-                            float taken = _receivers[r].AddLiquid(volume);
+                            float taken = _crossing.Slosh(r).AddLiquid(volume);
                             float surplus = volume - taken;
-                            LiquidPour receiverPour = _receiverPours[r];
+                            LiquidPour receiverPour = _crossing.Pour(r);
                             if (surplus > 0f && receiverPour != null && receiverPour.isActiveAndEnabled)
                             {
                                 receiverPour.AcceptOverflow(surplus);
@@ -426,7 +418,7 @@ namespace EnhancedFishtanks.Liquid
                             LostVolume += volume - taken;
                             gone = true;
                             break;
-                        case ArrivalKind.OnGlass:
+                        case CrossingKind.HitGlass:
                             LostVolume += volume;
                             gone = true;
                             break;
@@ -505,10 +497,8 @@ namespace EnhancedFishtanks.Liquid
             return _volumes[i].x <= 0f && _particles[i].remainingLifetime > EndingLifetime;
         }
 
-        /// <summary>
-        /// Collects the other containers (with liquid and openings) whose pick proxies overlap the stream's bounds.
-        /// </summary>
-        private int FindReceivers(int count)
+        /// <summary>Finds the other containers near the stream (its bounds, grown a little).</summary>
+        private void FindReceivers(int count)
         {
             Vector3 min = _particles[0].position;
             Vector3 max = min;
@@ -518,80 +508,7 @@ namespace EnhancedFishtanks.Liquid
                 max = Vector3.Max(max, _particles[i].position);
             }
 
-            Vector3 margin = Vector3.one * 0.05f;
-            int hits = Physics.OverlapBoxNonAlloc(0.5f * (min + max), 0.5f * (max - min) + margin, _overlaps,
-                Quaternion.identity, _pickMask, QueryTriggerInteraction.Collide);
-            int receivers = 0;
-            for (int h = 0; h < hits; h++)
-            {
-                LiquidSlosh slosh = _overlaps[h].GetComponentInParent<LiquidSlosh>();
-                if (slosh == null || slosh == _slosh)
-                {
-                    continue;
-                }
-
-                var openings = slosh.GetComponent<ITankOpenings>();
-                var volume = slosh.GetComponent<ITankVolume>();
-                if (openings == null || volume == null || Contains(slosh, receivers))
-                {
-                    continue;
-                }
-
-                _receivers[receivers] = slosh;
-                _receiverOpenings[receivers] = openings;
-                _receiverVolumes[receivers] = volume;
-                // Optional: lets a receiver that is already full spill the surplus over its own rim.
-                _receiverPours[receivers] = slosh.GetComponentInChildren<LiquidPour>();
-                receivers++;
-            }
-
-            return receivers;
-        }
-
-        private bool Contains(LiquidSlosh slosh, int receivers)
-        {
-            for (int r = 0; r < receivers; r++)
-            {
-                if (_receivers[r] == slosh)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private enum ArrivalKind
-        {
-            None,
-            ThroughOpening,
-            OnGlass
-        }
-
-        /// <summary>How a particle moving from <paramref name="before"/> to <paramref name="now"/> meets receiver <paramref name="r"/>.</summary>
-        private ArrivalKind Arrival(int r, Vector3 before, Vector3 now)
-        {
-            Transform receiver = ((Component)_receiverOpenings[r]).transform;
-            Quaternion toLocal = Quaternion.Inverse(receiver.rotation);
-            Vector3 localBefore = toLocal * (before - receiver.position);
-            Vector3 localNow = toLocal * (now - receiver.position);
-            ITankOpenings openings = _receiverOpenings[r];
-            for (int o = 0; o < openings.OpeningCount; o++)
-            {
-                ContainerOpening opening = openings.GetOpening(o);
-                bool inwards = Vector3.Dot(localNow - localBefore, opening.Normal) < 0f;
-                if (inwards && OpeningMath.CrossesOpening(opening, localBefore, localNow))
-                {
-                    return ArrivalKind.ThroughOpening;
-                }
-            }
-
-            // Inside the receiver without passing an opening: it went through the glass, i.e. it hit the glass. The
-            // bounds check matters above an open top, where the distance to the side walls alone reads as inside.
-            ITankVolume volume = _receiverVolumes[r];
-            return volume.LocalBounds.Contains(localNow) && volume.SignedDistanceToWall(now, out _) > 0f
-                ? ArrivalKind.OnGlass
-                : ArrivalKind.None;
+            _crossing.FindNear(min, max, _slosh);
         }
 
         /// <summary>The liquid's colour, slightly lightened (a stream is thinner than the glassful), mostly opaque.</summary>

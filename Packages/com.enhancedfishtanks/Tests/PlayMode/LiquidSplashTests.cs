@@ -10,7 +10,8 @@ namespace EnhancedFishtanks.Tests
 {
     /// <summary>
     /// Builds tanks with spray in code and checks that a still tank throws nothing, a hard knock throws droplets that
-    /// are all gone again once the water settles, and honey hardly splashes at all.
+    /// are all gone again once the water settles, honey hardly splashes at all, and droplets leave a tank only
+    /// through its open faces.
     /// </summary>
     public class LiquidSplashTests
     {
@@ -95,6 +96,57 @@ namespace EnhancedFishtanks.Tests
             Assert.That(honeyPeak, Is.LessThan(0.2f * waterPeak), $"honey {honeyPeak} vs water {waterPeak}");
         }
 
+        [UnityTest]
+        public IEnumerator ClosedTank_KeepsEverySprayDropletInside_AndAnOpenTopLetsSomeOut()
+        {
+            (LiquidSlosh closed, LiquidSplash closedSplash, ScriptedTankMotion closedMotion) =
+                CreateTank(new Vector3(-2f, 0f, 0f), 1e-6f, BoxFaces.None);
+            (LiquidSlosh open, LiquidSplash openSplash, ScriptedTankMotion openMotion) =
+                CreateTank(new Vector3(2f, 0f, 0f), 1e-6f);
+            yield return null;
+            Knock(closedMotion);
+            Knock(openMotion);
+
+            ParticleSystem closedSystem = closedSplash.GetComponent<ParticleSystem>();
+            ParticleSystem openSystem = openSplash.GetComponent<ParticleSystem>();
+            var particles = new ParticleSystem.Particle[1024];
+            int closedPeak = 0;
+            int escaped = 0;
+            Vector3 checkedPose = closed.transform.position;
+            for (int frame = 0; frame < 120; frame++)
+            {
+                yield return null;
+                closedPeak = Mathf.Max(closedPeak, closedSplash.DropletCount);
+                // A test resumes after the next frame's Update: the tank has already moved on, but the droplets are
+                // still where the spray last checked them, against the pose the tank had at the previous resume.
+                Bounds closedBox = new Bounds(checkedPose, closed.GetComponent<BoxTankVolume>().InnerSize);
+                checkedPose = closed.transform.position;
+                closedBox.Expand(0.01f);
+                int count = closedSystem.GetParticles(particles);
+                for (int i = 0; i < count; i++)
+                {
+                    if (particles[i].remainingLifetime > 0f)
+                    {
+                        Assert.IsTrue(closedBox.Contains(particles[i].position),
+                            $"a droplet went through the closed tank's glass at {particles[i].position}");
+                    }
+                }
+
+                float top = open.transform.position.y + 0.5f * open.GetComponent<BoxTankVolume>().InnerSize.y;
+                count = openSystem.GetParticles(particles);
+                for (int i = 0; i < count; i++)
+                {
+                    if (particles[i].position.y > top)
+                    {
+                        escaped++;
+                    }
+                }
+            }
+
+            Assert.That(closedPeak, Is.GreaterThan(5), "the closed tank should still splash inside");
+            Assert.That(escaped, Is.GreaterThan(0), "spray should fly out of an open top");
+        }
+
         /// <summary>A sharp 30 cm sideways shove and back in a third of a second.</summary>
         private static void Knock(ScriptedTankMotion motion)
         {
@@ -104,7 +156,8 @@ namespace EnhancedFishtanks.Tests
             motion.Play();
         }
 
-        private (LiquidSlosh, LiquidSplash, ScriptedTankMotion) CreateTank(Vector3 position, float viscosity)
+        private (LiquidSlosh, LiquidSplash, ScriptedTankMotion) CreateTank(Vector3 position, float viscosity,
+            BoxFaces openFaces = BoxFaces.Top)
         {
             LiquidPreset preset = ScriptableObject.CreateInstance<LiquidPreset>();
             _created.Add(preset);
@@ -116,7 +169,7 @@ namespace EnhancedFishtanks.Tests
             tank.transform.position = position;
             _created.Add(tank);
             var motion = tank.AddComponent<ScriptedTankMotion>();
-            tank.AddComponent<BoxTankVolume>();
+            tank.AddComponent<BoxTankVolume>().OpenFaces = openFaces;
             var slosh = tank.AddComponent<LiquidSlosh>();
             slosh.FillLevel01 = 0.8f;
             slosh.Preset = preset;

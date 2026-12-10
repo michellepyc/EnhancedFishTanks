@@ -4,7 +4,7 @@ namespace EnhancedFishtanks
 {
     /// <summary>
     /// Pure math for container openings: which faces of a box are open, where liquid first spills over an opening's
-    /// edge, and how fast it pours.
+    /// edge, how fast it pours, and whether a falling stream passes in through an opening.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -199,6 +199,27 @@ namespace EnhancedFishtanks
                 ? SubmergedAirFactor * Mathf.Min(OrificeFlow(area, centreDepth), limit)
                 : Mathf.Min(WeirFlow(head, SpillWidth(opening, upLocal, head)), limit);
             return flow * ViscousPourFactor(kinematicViscosity);
+        }
+
+        /// <summary>
+        /// True if the segment from <paramref name="from"/> to <paramref name="to"/> (local space) crosses the
+        /// opening's plane inside its outline: a stream passing through the opening rather than through glass.
+        /// </summary>
+        public static bool CrossesOpening(in ContainerOpening opening, Vector3 from, Vector3 to)
+        {
+            float d0 = Vector3.Dot(from - opening.Centre, opening.Normal);
+            float d1 = Vector3.Dot(to - opening.Centre, opening.Normal);
+            if ((d0 > 0f) == (d1 > 0f) || Mathf.Abs(d0 - d1) < 1e-9f)
+            {
+                return false;
+            }
+
+            Vector3 hit = from + (to - from) * (d0 / (d0 - d1)) - opening.Centre;
+            float u = Vector3.Dot(hit, opening.AxisU);
+            float v = Vector3.Dot(hit, opening.AxisV);
+            return opening.Shape == OpeningShape.Circle
+                ? u * u + v * v <= opening.Radius * opening.Radius
+                : Mathf.Abs(u) <= opening.HalfSize.x && Mathf.Abs(v) <= opening.HalfSize.y;
         }
     }
 }

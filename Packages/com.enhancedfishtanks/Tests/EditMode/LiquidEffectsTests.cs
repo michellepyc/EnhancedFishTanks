@@ -101,5 +101,25 @@ namespace EnhancedFishtanks.Tests
             // A 4 cm cup: never more than a third of the radius.
             Assert.AreEqual(0.04f / 3f, LiquidEffectsMath.FoamBandWidth(1f, 0.04f), 1e-7f);
         }
+
+        [Test]
+        public void ThinLayerColor_LeavesWaterPale_AndColaDark()
+        {
+            var waterBody = new Color(0.08f, 0.42f, 0.48f, 0.95f);
+            Color water = LiquidEffectsMath.ThinLayerColor(waterBody, 1.5f, new Vector3(1.4f, 0.9f, 0.7f), 0f, 0.015f);
+            Assert.AreEqual(LiquidEffectsMath.MinimumStreamOpacity, water.a, 1e-6f, "clear water: the least opacity");
+            // Lightened towards white by 0.6 · (1 − 0.3)²; water does not darken with thickness.
+            Assert.AreEqual(Mathf.Lerp(waterBody.r, 1f, 0.6f * 0.7f * 0.7f), water.r, 1e-5f, "a pale glint");
+
+            var colaBody = new Color(0.6f, 0.28f, 0.1f, 0.98f);
+            Color cola = LiquidEffectsMath.ThinLayerColor(colaBody, 90f, new Vector3(0.6f, 0.85f, 1.4f), 0.8f, 0.015f);
+            Assert.That(cola.a, Is.GreaterThan(0.6f), "1.5 cm of cola is mostly opaque");
+            Color thinner = LiquidEffectsMath.ThinLayerColor(colaBody, 90f, new Vector3(0.6f, 0.85f, 1.4f), 0.8f, 0.004f);
+            Assert.That(thinner.a, Is.LessThan(cola.a), "a thinner stream lets more through");
+            Assert.That(cola.a, Is.LessThanOrEqualTo(colaBody.a + 1e-6f), "never more opaque than the body");
+            Assert.That(cola.r, Is.LessThan(0.7f * colaBody.r), "thick cola darkens, as in the body shader");
+            Assert.That(cola.g, Is.LessThan(0.7f * colaBody.g));
+            Assert.That(cola.r, Is.GreaterThan(cola.b), "and stays reddish brown");
+        }
     }
 }

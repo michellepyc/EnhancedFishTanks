@@ -4,7 +4,8 @@ namespace EnhancedFishtanks
 {
     /// <summary>
     /// Pure math for the liquid's cosmetic surface effects: how agitated the tank is on a 0–1 scale, the small
-    /// wind-ripple-like waves drawn on top of the sloshing surface, and how much foam the liquid carries.
+    /// wind-ripple-like waves drawn on top of the sloshing surface, how much foam the liquid carries, and the colour
+    /// of a thin poured stream.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -49,6 +50,11 @@ namespace EnhancedFishtanks
 
         /// <summary>Width (m) of the foam band at the walls with no foam: the meniscus line.</summary>
         public const float MeniscusWidth = 0.0015f;
+
+        /// <summary>
+        /// Least opacity of a thin stream of liquid: even a clear one is seen by the light it reflects and bends.
+        /// </summary>
+        public const float MinimumStreamOpacity = 0.3f;
 
         /// <summary>Extra width (m) of the foam band at the walls per unit of foam amount.</summary>
         public const float FoamBandWidthPerAmount = 0.02f;
@@ -150,6 +156,34 @@ namespace EnhancedFishtanks
             }
 
             return amplitudes;
+        }
+
+        /// <summary>
+        /// Colour of a layer of liquid <paramref name="thickness"/> metres thick (a poured stream), from the preset's
+        /// body colour <paramref name="body"/> (rgb, maximum opacity in a), absorption σ per channel
+        /// (<paramref name="absorption"/> × <paramref name="perChannel"/>) and <paramref name="darkening"/> (how much
+        /// thick paths darken towards their transmitted brightness, as in the body shader). Its opacity is the mean of
+        /// 1 − exp(−σ_c·d) over the channels, at least <see cref="MinimumStreamOpacity"/>; each channel darkens by its
+        /// transmittance; and the clearer the layer, the more it shows the white of reflected light (by the square of
+        /// its clearness). A stream of water is a pale glint; one of cola is dark brown.
+        /// </summary>
+        public static Color ThinLayerColor(Color body, float absorption, Vector3 perChannel, float darkening,
+            float thickness)
+        {
+            float sigmaD = Mathf.Max(absorption, 0f) * Mathf.Max(thickness, 0f);
+            float tr = Mathf.Exp(-sigmaD * perChannel.x);
+            float tg = Mathf.Exp(-sigmaD * perChannel.y);
+            float tb = Mathf.Exp(-sigmaD * perChannel.z);
+            float opacity = (3f - tr - tg - tb) / 3f * body.a;
+            float alpha = Mathf.Clamp(opacity, MinimumStreamOpacity, Mathf.Max(body.a, MinimumStreamOpacity));
+            float k = Mathf.Clamp01(darkening);
+            var tinted = new Color(body.r * Mathf.Lerp(1f, tr, k), body.g * Mathf.Lerp(1f, tg, k),
+                body.b * Mathf.Lerp(1f, tb, k), 1f);
+            // Reflected light only shows where little comes through the layer itself.
+            float clear = 1f - alpha;
+            Color color = Color.Lerp(tinted, Color.white, 0.6f * clear * clear);
+            color.a = alpha;
+            return color;
         }
     }
 }

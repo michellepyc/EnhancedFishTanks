@@ -590,6 +590,11 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 1905908291376265149, guid: e42fecb1477d64d209697da149383a78,
+        type: 3}
+      propertyPath: _floor
+      value: 
+      objectReference: {fileID: 1727153880}
     - target: {fileID: 2817947372760440079, guid: e42fecb1477d64d209697da149383a78,
         type: 3}
       propertyPath: m_LocalPosition.x
@@ -793,6 +798,12 @@ PrefabInstance:
 --- !u!108 &1727153879 stripped
 Light:
   m_CorrespondingSourceObject: {fileID: 4001672332350918517, guid: a9bff4313d63f40338e6098dc8e62dd4,
+    type: 3}
+  m_PrefabInstance: {fileID: 1727153878}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &1727153880 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 3552963141694360649, guid: a9bff4313d63f40338e6098dc8e62dd4,
     type: 3}
   m_PrefabInstance: {fileID: 1727153878}
   m_PrefabAsset: {fileID: 0}

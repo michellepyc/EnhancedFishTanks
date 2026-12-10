@@ -75,11 +75,19 @@ bottle's neck come from the lathe profile, and a box tank has an **Open Faces** 
 the six faces can be opened). After changing the open faces, re-bake the container meshes
 (select the container, then **Tools › Enhanced Fishtanks › Bake Container Meshes For Selection**) so the glass matches.
 
-`LiquidPour` (on the Tank, Bottle and Cup prefab roots, next to `LiquidSlosh`) lets liquid out through the openings.
-Liquid leaves when the sloshing surface rises above the lowest point of a rim. It flows as a weir over the edge, or as
-a glugging orifice once the opening is under the surface, and more slowly for viscous liquids. Pouring stops when only
-the film that surface tension holds (2 mm) is left above the rim. The poured liquid is not drawn and does not refill
-anything. `PouredVolume` totals it and `IsPouring` reports this frame.
+`LiquidPour` (on the Tank, Bottle and Cup prefab roots, next to `LiquidSlosh`) lets liquid out through the openings:
+
+- Liquid leaves when the sloshing surface rises above the lowest point of a rim: a weir over the edge, or a glugging
+  orifice once the opening is under the surface (an upturned bottle shoots it out along its neck), more slowly for
+  viscous liquids. Pouring stops when only the film that surface tension holds (2 mm) is left above the rim.
+- The stream falls under gravity and is drawn by the `Stream` child's line renderer, as wide as the jet and coloured
+  as a thin layer of the liquid (water is a pale glint, cola dark). Assign **Floor** (e.g. the table) to end it there;
+  otherwise it falls 1 m below the container.
+- A stream that falls into another container's opening fills it at once; one that meets another container's glass
+  stops there. Receivers are found through their trigger `PickProxy` on the `TankPick` layer, so every container that
+  should catch liquid needs one (the prefabs have it). A full container takes no more.
+- `PouredVolume` and `DeliveredVolume` total what left and what landed in other containers; the rest is lost. There
+  is no refill.
 
 Scripts can change the amount of liquid directly with `LiquidSlosh.AddLiquid(m³)` and `RemoveLiquid(m³)` (both return
 how much was actually added or removed), or read `LiquidVolume` and `MaximumVolume`. `FillLevel01` stays the fill

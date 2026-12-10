@@ -5,7 +5,8 @@ namespace EnhancedFishtanks.Tests
 {
     /// <summary>
     /// Checks container openings: box face openings, the lowest spill point of tilted circular and rectangular
-    /// openings, spill widths, weir and orifice flows, the pour rate and the viscosity factor.
+    /// openings, spill widths, weir and orifice flows, the pour rate, the viscosity factor, and the
+    /// through-the-opening test.
     /// </summary>
     public class OpeningMathTests
     {
@@ -100,6 +101,18 @@ namespace EnhancedFishtanks.Tests
             Assert.That(OpeningMath.ViscousPourFactor(1e-6f), Is.GreaterThan(0.99f));
             Assert.That(OpeningMath.ViscousPourFactor(9e-5f), Is.GreaterThan(0.6f));
             Assert.That(OpeningMath.ViscousPourFactor(2e-3f), Is.LessThan(0.1f));
+        }
+
+        [Test]
+        public void CrossesOpening_OnlyThroughTheOpening()
+        {
+            ContainerOpening top = OpeningMath.BoxFaceOpening(Half, BoxFaces.Top);
+            Assert.IsTrue(OpeningMath.CrossesOpening(top, new Vector3(0.1f, 0.25f, 0f), new Vector3(0.1f, 0.35f, 0f)));
+            Assert.IsTrue(OpeningMath.CrossesOpening(top, new Vector3(0.1f, 0.35f, 0f), new Vector3(0.1f, 0.25f, 0f)), "in as well as out");
+            Assert.IsFalse(OpeningMath.CrossesOpening(top, new Vector3(0.7f, 0.25f, 0f), new Vector3(0.7f, 0.35f, 0f)), "beside the opening");
+            Assert.IsFalse(OpeningMath.CrossesOpening(top, new Vector3(0.1f, 0.1f, 0f), new Vector3(0.2f, 0.2f, 0f)), "does not reach the plane");
+            ContainerOpening neck = ContainerOpening.Circle(new Vector3(0f, 0.25f, 0f), Vector3.up, Vector3.right, Vector3.forward, 0.012f);
+            Assert.IsFalse(OpeningMath.CrossesOpening(neck, new Vector3(0.03f, 0.24f, 0f), new Vector3(0.03f, 0.26f, 0f)), "outside the neck");
         }
     }
 }

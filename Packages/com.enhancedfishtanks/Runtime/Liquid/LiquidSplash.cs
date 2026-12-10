@@ -11,17 +11,18 @@ namespace EnhancedFishtanks.Liquid
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Lives on a child of the container with a <see cref="ParticleSystem"/>, which it configures in <c>Awake</c>:
-    /// world simulation space with gravity (droplets leave the container's motion behind once airborne), no automatic
-    /// emission, stretched billboards so fast droplets read as streaks. Assign the droplet material on the renderer.
+    /// Lives on a child of the container with a <see cref="ParticleSystem"/>, configured in <c>Awake</c> by the
+    /// shared <see cref="LiquidParticles"/> (world space under gravity, so airborne droplets leave the container's
+    /// motion behind; stretched billboards so fast droplets read as streaks). Assign the droplet material on the
+    /// renderer.
     /// </para>
     /// <para>
     /// Each frame eight points around the edge of the free surface (in its own frame, see
     /// <see cref="LiquidSlosh.SurfaceFrame"/>) are sampled; where the surface there rises faster than
     /// <see cref="LiquidEffectsMath.SprayRiseSpeed"/>, droplets are emitted at the rate
     /// <see cref="LiquidEffectsMath.SprayRate"/>, launched upwards at about the run-up speed, slightly inwards, plus
-    /// the container's own velocity. Emission uses <see cref="ParticleSystem.Emit(ParticleSystem.EmitParams, int)"/>
-    /// and a preallocated particle buffer: nothing is allocated per frame.
+    /// the container's own velocity. Particles are emitted and read back through a preallocated buffer: nothing is
+    /// allocated per frame.
     /// </para>
     /// <para>
     /// Each droplet's last step is checked against its own container and the other containers nearby
@@ -68,8 +69,7 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private int _seed = 3;
 
-        private ParticleSystem _system;
-        private ParticleSystem.Particle[] _particles;
+        private LiquidParticles _spray;
         private LiquidSlosh _slosh;
         private ContainerCrossing _crossing;
         private ITankMotionSource _motion;
@@ -81,11 +81,10 @@ namespace EnhancedFishtanks.Liquid
         private bool _hasLoggedMissing;
 
         /// <summary>Number of droplets in the air right now.</summary>
-        public int DropletCount => _system != null ? _system.particleCount : 0;
+        public int DropletCount => _spray != null ? _spray.AliveCount : 0;
 
         private void Awake()
         {
-            _system = GetComponent<ParticleSystem>();
             _slosh = GetComponentInParent<LiquidSlosh>();
             // Optional: droplets inherit the container's velocity when it is known.
             _motion = GetComponentInParent<ITankMotionSource>();
@@ -103,8 +102,8 @@ namespace EnhancedFishtanks.Liquid
 
             _crossing = new ContainerCrossing();
             _random = new System.Random(_seed);
-            _particles = new ParticleSystem.Particle[_maxDroplets];
-            ConfigureParticleSystem();
+            _spray = new LiquidParticles(GetComponent<ParticleSystem>(), _maxDroplets, DropletLifetime, 0.03f, 1f,
+                carriesVolume: false);
         }
 
         private void OnEnable()
@@ -137,33 +136,6 @@ namespace EnhancedFishtanks.Liquid
             _hasPreviousRise = false;
         }
 
-        /// <summary>World-space simulation with gravity, manual emission only, stretched billboards.</summary>
-        private void ConfigureParticleSystem()
-        {
-            ParticleSystem.MainModule main = _system.main;
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.startSpeed = 0f;
-            main.startLifetime = DropletLifetime;
-            main.gravityModifier = 1f;
-            main.maxParticles = _maxDroplets;
-            main.loop = true;
-
-            ParticleSystem.EmissionModule emission = _system.emission;
-            emission.enabled = false;
-            ParticleSystem.ShapeModule shape = _system.shape;
-            shape.enabled = false;
-
-            var particleRenderer = GetComponent<ParticleSystemRenderer>();
-            particleRenderer.renderMode = ParticleSystemRenderMode.Stretch;
-            particleRenderer.velocityScale = 0.03f;
-            particleRenderer.lengthScale = 1f;
-
-            if (!_system.isPlaying)
-            {
-                _system.Play();
-            }
-        }
-
         private void Update()
         {
             float deltaTime = Time.deltaTime;
@@ -179,7 +151,8 @@ namespace EnhancedFishtanks.Liquid
             var surfaceCentre = new Vector3(centre.x, _slosh.SurfacePoint.y, centre.y);
             float viscosity = _slosh.KinematicViscosity;
             Vector3 containerVelocity = _motion != null ? _motion.LinearVelocity : Vector3.zero;
-            Color color = DropletColor();
+            // A droplet absorbs little and catches the light: well lightened, mostly opaque.
+            Color color = LiquidParticles.ThinLiquidColor(_slosh.Preset, 0.6f, 0.85f);
 
             for (int i = 0; i < EdgeSamples; i++)
             {
@@ -232,7 +205,7 @@ namespace EnhancedFishtanks.Liquid
 
         private void LateUpdate()
         {
-            int count = _system.GetParticles(_particles);
+            int count = _spray.Read();
             if (count == 0)
             {
                 return;
@@ -241,15 +214,16 @@ namespace EnhancedFishtanks.Liquid
             float lowest = _slosh.BottomPoint.y - FallLimit;
             float surfaceHeight = _slosh.SurfacePoint.y;
             float deltaTime = Mathf.Max(Time.deltaTime, 1e-4f);
-            FindOtherContainers(count);
+            _spray.Bounds(out Vector3 min, out Vector3 max);
+            _crossing.FindNear(min, max, _slosh);
             Transform container = _slosh.transform;
             Quaternion toLocal = Quaternion.Inverse(container.rotation);
             for (int i = 0; i < count; i++)
             {
-                ParticleSystem.Particle particle = _particles[i];
-                Vector3 position = particle.position;
-                Vector3 before = position - particle.velocity * deltaTime;
-                bool falling = particle.velocity.y < 0f;
+                Vector3 position = _spray.Position(i);
+                Vector3 velocity = _spray.Velocity(i);
+                Vector3 before = position - velocity * deltaTime;
+                bool falling = velocity.y < 0f;
                 bool inside = ContainerCrossing.IsInside(_slosh, toLocal * (position - container.position));
                 bool inLiquid = position.y < surfaceHeight + _slosh.SurfaceHeightOffset(position);
                 // Spray leaves its own container only through an opening (a moving wall sweeps into droplets too).
@@ -257,26 +231,11 @@ namespace EnhancedFishtanks.Liquid
                 if ((falling && inside && inLiquid) || position.y < lowest || hitGlass || IntoOtherContainer(before, position))
                 {
                     // Back in the liquid, on the glass, in another container, or long gone: remove it.
-                    particle.remainingLifetime = 0f;
-                    _particles[i] = particle;
+                    _spray.End(i);
                 }
             }
 
-            _system.SetParticles(_particles, count);
-        }
-
-        /// <summary>Finds the other containers near the droplets (their bounds, grown a little).</summary>
-        private void FindOtherContainers(int count)
-        {
-            Vector3 min = _particles[0].position;
-            Vector3 max = min;
-            for (int i = 1; i < count; i++)
-            {
-                min = Vector3.Min(min, _particles[i].position);
-                max = Vector3.Max(max, _particles[i].position);
-            }
-
-            _crossing.FindNear(min, max, _slosh);
+            _spray.Write();
         }
 
         /// <summary>True if the step fell into another container's opening or hit its glass.</summary>
@@ -294,32 +253,11 @@ namespace EnhancedFishtanks.Liquid
             return false;
         }
 
-        /// <summary>
-        /// The liquid's colour, well lightened (a thin droplet absorbs little and catches the light), mostly opaque.
-        /// </summary>
-        private Color DropletColor()
-        {
-            LiquidPreset preset = _slosh.Preset;
-            Color water = preset != null ? preset.WaterColor : new Color(0.08f, 0.42f, 0.48f, 1f);
-            Color color = Color.Lerp(new Color(water.r, water.g, water.b, 1f), Color.white, 0.6f);
-            color.a = 0.85f;
-            return color;
-        }
-
         private void Emit(Vector3 worldPoint, Vector3 velocity, Color color)
         {
             // Sizes vary ±50 % around the typical radius; drawn larger by the visual scale.
             float size = 2f * _dropletRadius * (0.5f + (float)_random.NextDouble()) * _visualScale;
-            var emitParams = new ParticleSystem.EmitParams
-            {
-                position = worldPoint,
-                velocity = velocity,
-                startSize = size,
-                startLifetime = DropletLifetime,
-                startColor = color,
-                applyShapeToPosition = false
-            };
-            _system.Emit(emitParams, 1);
+            _spray.Emit(worldPoint, velocity, size, color, DropletLifetime);
         }
 
         private void OnValidate()

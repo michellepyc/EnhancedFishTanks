@@ -231,6 +231,25 @@ namespace EnhancedFishtanks.Tests
             Assert.That(pour.DeliveredVolume, Is.GreaterThan(0f), "the cup must catch the stream once under it");
         }
 
+        [UnityTest]
+        public IEnumerator TankPouringThroughTwoOpenings_AccountsForEveryDrop()
+        {
+            // Open top and open +X side, 90 % full, tipped 30° towards +X: both openings spill at once.
+            (LiquidSlosh slosh, LiquidPour pour) = CreateBox(Vector3.zero, 0.9f, BoxFaces.Top | BoxFaces.PositiveX);
+            slosh.transform.rotation = Quaternion.Euler(0f, 0f, -30f);
+            yield return null;
+            float start = slosh.LiquidVolume + pour.PouredVolume;
+            for (int frame = 0; frame < 180; frame++)
+            {
+                yield return null;
+                Assert.AreEqual(pour.PouredVolume, pour.DeliveredVolume + pour.LostVolume + pour.AirborneVolume,
+                    1e-3f * start, $"volume is conserved (frame {frame})");
+            }
+
+            Assert.That(pour.PouredVolume, Is.GreaterThan(0.5f * start), "two openings pour most of it out");
+            Assert.AreEqual(start - slosh.LiquidVolume, pour.PouredVolume, 1e-3f * start, "volume bookkeeping");
+        }
+
         private static float[] CupRadii()
         {
             var radii = new float[LatheProfile.SampleCount];

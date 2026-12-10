@@ -318,6 +318,16 @@ namespace EnhancedFishtanks.Liquid
         }
 
         /// <summary>
+        /// Resting liquid (m³) above the world height <paramref name="worldHeight"/>: what would run out over a level
+        /// edge at that height, for the current pose. Level heights are measured from the container's origin along
+        /// world up, so this needs no conversion into the container's frame.
+        /// </summary>
+        public float LiquidAbove(float worldHeight)
+        {
+            return _volume == null ? 0f : (float)_liquid.LiquidAbove(worldHeight - ContainerTransform.position.y);
+        }
+
+        /// <summary>
         /// Volume (m³) of the liquid as placed this frame, recomputed from the solved levels: the container's volume
         /// between the liquid's underside and its rest surface. Equals <see cref="LiquidVolume"/> up to the solver's
         /// precision, also while the liquid floats (a check for tests and tools; not per-frame).

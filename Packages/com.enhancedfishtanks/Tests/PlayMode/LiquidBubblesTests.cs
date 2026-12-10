@@ -64,6 +64,49 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
+        public IEnumerator Fizz_RisesInStreams_ClingsToTheGlass_AndPopsAtTheSurface()
+        {
+            (_, LiquidBubbles bubbles) = CreateTank(Vector3.zero, CreatePreset(60f, 1e-6f));
+            int popped = 0;
+            bubbles.BubblesPopped += (source, count) => popped += count;
+            for (int frame = 0; frame < 120; frame++)
+            {
+                yield return null;
+            }
+
+            // Rising bubbles (not the clinging ones) stay in columns above the nucleation sites (wobble ≈ ±4 mm).
+            ParticleSystem system = bubbles.GetComponent<ParticleSystem>();
+            var buffer = new ParticleSystem.Particle[1024];
+            int count = system.GetParticles(buffer);
+            int rising = 0;
+            int inColumns = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (buffer[i].startLifetime > 13f)
+                {
+                    continue;
+                }
+
+                rising++;
+                Vector3 world = bubbles.transform.TransformPoint(buffer[i].position);
+                for (int site = 0; site < bubbles.SiteCount; site++)
+                {
+                    Vector3 offset = world - bubbles.SiteWorldPosition(site);
+                    if (new Vector2(offset.x, offset.z).magnitude < 0.01f)
+                    {
+                        inColumns++;
+                        break;
+                    }
+                }
+            }
+
+            Assert.That(rising, Is.GreaterThan(10));
+            Assert.That(inColumns, Is.GreaterThanOrEqualTo(0.8f * rising), $"{inColumns} of {rising} bubbles in streams");
+            Assert.AreEqual(12, bubbles.ClingingCount, "a fizzy liquid keeps its clinging bubbles");
+            Assert.That(popped, Is.GreaterThan(0), "bubbles reaching the surface must be reported as popped");
+        }
+
+        [UnityTest]
         public IEnumerator StillWaterAtRest_MakesNoBubbles()
         {
             (_, LiquidBubbles bubbles) = CreateTank(Vector3.zero, CreatePreset(0f, 1e-6f));
@@ -96,14 +139,22 @@ namespace EnhancedFishtanks.Tests
             ParticleSystem system = bubbles.GetComponent<ParticleSystem>();
             var buffer = new ParticleSystem.Particle[1024];
             int count = system.GetParticles(buffer);
-            Assert.That(count, Is.GreaterThan(5), "not enough bubbles to measure");
             float sum = 0f;
+            int rising = 0;
             for (int i = 0; i < count; i++)
             {
+                // Bubbles clinging to the glass (marked by their long lifetime) do not rise; leave them out.
+                if (buffer[i].startLifetime > 13f)
+                {
+                    continue;
+                }
+
                 sum += Vector3.Dot(bubbles.transform.TransformDirection(buffer[i].velocity), Vector3.up);
+                rising++;
             }
 
-            return sum / count;
+            Assert.That(rising, Is.GreaterThan(5), "not enough rising bubbles to measure");
+            return sum / rising;
         }
 
         private LiquidPreset CreatePreset(float fizzRate, float viscosity)

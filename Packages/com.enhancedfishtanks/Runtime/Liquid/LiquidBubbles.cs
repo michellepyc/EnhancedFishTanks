@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace EnhancedFishtanks.Liquid
@@ -23,6 +24,12 @@ namespace EnhancedFishtanks.Liquid
     /// <see cref="ParticleSystem.Emit(ParticleSystem.EmitParams, int)"/> and a preallocated particle buffer, so nothing
     /// is allocated per frame.
     /// </para>
+    /// <para>
+    /// A fizzy liquid's steady fizz rises in streams from a few fixed nucleation sites near the floor (as carbonation
+    /// does from scratches and dust on the glass), and a handful of bubbles cling to the inner wall below the surface
+    /// until sloshing uncovers them. Bubbles that pop at the surface are reported through
+    /// <see cref="BubblesPopped"/>, so the foam can grow from them.
+    /// </para>
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(ParticleSystem))]
@@ -39,6 +46,15 @@ namespace EnhancedFishtanks.Liquid
 
         // Bubble radius without a preset (m).
         private const float DefaultBubbleRadius = 0.0006f;
+
+        // Nucleation sites for the fizz: how many, how close to the floor (fraction of the container height) they are
+        // picked, and how far (m) a bubble may start from its site.
+        private const int NucleationSiteCount = 6;
+        private const float SiteBand = 0.25f;
+        private const float SiteJitter = 0.002f;
+
+        // Bubbles clinging to the glass are marked by this much longer lifetime (s); they do not rise.
+        private const float ClingingLifetime = 600f;
 
         // Sideways wobble as a fraction of the rise speed, and its rate (rad/s).
         private const float WobbleFraction = 0.15f;
@@ -61,6 +77,10 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _visualScale = 4f;
 
+        [Tooltip("Bubbles clinging to the inner wall of a fizzy liquid (0 for none).")]
+        [SerializeField]
+        private int _clingingBubbles = 12;
+
         [Tooltip("Seed for bubble placement and size. The same seed always gives the same bubbles.")]
         [SerializeField]
         private int _seed = 1;
@@ -73,9 +93,26 @@ namespace EnhancedFishtanks.Liquid
         private System.Random _random;
         private float _pendingBubbles;
         private bool _hasLoggedMissing;
+        private readonly Vector3[] _sites = new Vector3[NucleationSiteCount];
+        private int _clingingAlive;
 
         /// <summary>Number of bubbles alive right now.</summary>
         public int BubbleCount => _system != null ? _system.particleCount : 0;
+
+        /// <summary>Number of bubbles clinging to the glass right now.</summary>
+        public int ClingingCount => _clingingAlive;
+
+        /// <summary>Number of nucleation sites the fizz rises from.</summary>
+        public int SiteCount => NucleationSiteCount;
+
+        /// <summary>World position of nucleation site <paramref name="index"/>.</summary>
+        public Vector3 SiteWorldPosition(int index)
+        {
+            return transform.TransformPoint(_sites[index]);
+        }
+
+        /// <summary>Raised after bubbles pop at the surface, with how many popped this frame.</summary>
+        public event Action<LiquidBubbles, int> BubblesPopped;
 
         private void Awake()
         {
@@ -99,6 +136,7 @@ namespace EnhancedFishtanks.Liquid
             _random = new System.Random(_seed);
             _particles = new ParticleSystem.Particle[_maxBubbles];
             ConfigureParticleSystem();
+            ChooseNucleationSites();
         }
 
         private void OnEnable()
@@ -162,6 +200,33 @@ namespace EnhancedFishtanks.Liquid
             }
         }
 
+        /// <summary>
+        /// Picks the fizz's nucleation sites once (seeded): random points inside the container within the lowest
+        /// quarter of its height, moved down to just above the floor. Kept in this object's local space, so they move
+        /// with the container.
+        /// </summary>
+        private void ChooseNucleationSites()
+        {
+            Bounds bounds = _volume.LocalBounds;
+            float band = bounds.min.y + SiteBand * bounds.size.y;
+            for (int i = 0; i < NucleationSiteCount; i++)
+            {
+                Vector3 local = Vector3.zero;
+                // A bounded number of tries; the last point drawn is used even if it is higher up.
+                for (int attempt = 0; attempt < 16; attempt++)
+                {
+                    local = transform.InverseTransformPoint(_volume.RandomPointInside(0.005f, _random));
+                    if (local.y < band)
+                    {
+                        break;
+                    }
+                }
+
+                local.y = bounds.min.y + 0.004f;
+                _sites[i] = local;
+            }
+        }
+
         private void Update()
         {
             float deltaTime = Time.deltaTime;
@@ -181,16 +246,46 @@ namespace EnhancedFishtanks.Liquid
             int due = Mathf.Min((int)_pendingBubbles, MaxEmitsPerFrame);
             _pendingBubbles -= due;
 
-            // The fizz's share of the bubbles starts in the lower half of the liquid.
+            // The fizz's share of the bubbles rises from the nucleation sites (or, if a site is out of the liquid, from
+            // the lower half of it); shaken-in air starts anywhere.
             float fizzShare = rate > 0f ? fizzRate / rate : 0f;
             for (int i = 0; i < due; i++)
             {
-                bool deep = _random.NextDouble() < fizzShare;
-                if (TryFindSpawnPoint(radius, deep, out Vector3 worldPoint))
+                bool fizz = _random.NextDouble() < fizzShare;
+                if ((fizz && TryNucleationPoint(radius, out Vector3 worldPoint)) ||
+                    TryFindSpawnPoint(radius, fizz, out worldPoint))
                 {
-                    Emit(worldPoint, radius);
+                    Emit(worldPoint, radius, BubbleLifetime);
                 }
             }
+
+            // A fizzy liquid keeps a few bubbles clinging to the glass, replaced one per frame when lost.
+            if (fizzRate > 0f && _clingingAlive < _clingingBubbles && TryFindWallPoint(radius, out Vector3 wallPoint))
+            {
+                Emit(wallPoint, radius, ClingingLifetime);
+                _clingingAlive++;
+            }
+        }
+
+        /// <summary>A start point at a random nucleation site, jittered a little; false if the site is out of the liquid.</summary>
+        private bool TryNucleationPoint(float radius, out Vector3 worldPoint)
+        {
+            Vector3 site = _sites[_random.Next(NucleationSiteCount)];
+            var jitter = new Vector3(((float)_random.NextDouble() - 0.5f) * 2f * SiteJitter, 0f,
+                ((float)_random.NextDouble() - 0.5f) * 2f * SiteJitter);
+            worldPoint = transform.TransformPoint(site + jitter);
+            bool submerged = -HeightAboveSurface(worldPoint) > 2f * radius;
+            bool aboveGap = _slosh.LiftGap <= 0f || worldPoint.y > _slosh.BottomPoint.y + 2f * radius;
+            return submerged && aboveGap && _volume.SignedDistanceToWall(worldPoint, out _) > radius;
+        }
+
+        /// <summary>A point just inside the glass, under the surface, for a clinging bubble; false if none found.</summary>
+        private bool TryFindWallPoint(float radius, out Vector3 worldPoint)
+        {
+            Vector3 inner = _volume.RandomPointInside(2f * radius, _random);
+            float distance = _volume.SignedDistanceToWall(inner, out Vector3 inwardNormal);
+            worldPoint = inner - inwardNormal * (distance - radius);
+            return -HeightAboveSurface(worldPoint) > 4f * radius;
         }
 
         private void LateUpdate()
@@ -203,6 +298,8 @@ namespace EnhancedFishtanks.Liquid
 
             float viscosity = _slosh.KinematicViscosity;
             Vector3 upLocal = transform.InverseTransformDirection(Vector3.up);
+            int popped = 0;
+            int clinging = 0;
             bool floating = _slosh.LiftGap > 0f;
             float bottomHeight = _slosh.BottomPoint.y;
             float time = Time.time;
@@ -217,10 +314,21 @@ namespace EnhancedFishtanks.Liquid
                 bool inside = _volume.SignedDistanceToWall(worldPoint, out _) > -radius;
                 bool belowSurface = HeightAboveSurface(worldPoint) < 0f;
                 bool aboveGap = !floating || worldPoint.y > bottomHeight;
+                bool isClinging = particle.startLifetime > BubbleLifetime + 1f;
                 if (!inside || !belowSurface || !aboveGap)
                 {
                     // Popped at the surface, or carried out of the liquid: remove it.
                     particle.remainingLifetime = 0f;
+                    if (inside && !belowSurface)
+                    {
+                        popped++;
+                    }
+                }
+                else if (isClinging)
+                {
+                    // Stuck to the glass: rides along with the container.
+                    particle.velocity = Vector3.zero;
+                    clinging++;
                 }
                 else
                 {
@@ -235,6 +343,11 @@ namespace EnhancedFishtanks.Liquid
             }
 
             _system.SetParticles(_particles, count);
+            _clingingAlive = clinging;
+            if (popped > 0)
+            {
+                BubblesPopped?.Invoke(this, popped);
+            }
         }
 
         /// <summary>
@@ -262,7 +375,7 @@ namespace EnhancedFishtanks.Liquid
             return false;
         }
 
-        private void Emit(Vector3 worldPoint, float radius)
+        private void Emit(Vector3 worldPoint, float radius, float lifetime)
         {
             // Sizes vary ±40 % around the preset radius; drawn larger by the visual scale.
             float size = 2f * radius * (0.6f + 0.8f * (float)_random.NextDouble()) * _visualScale;
@@ -271,7 +384,7 @@ namespace EnhancedFishtanks.Liquid
                 position = transform.InverseTransformPoint(worldPoint),
                 velocity = Vector3.zero,
                 startSize = size,
-                startLifetime = BubbleLifetime,
+                startLifetime = lifetime,
                 startColor = Color.white,
                 applyShapeToPosition = false
             };
@@ -294,6 +407,8 @@ namespace EnhancedFishtanks.Liquid
             // Rates are non-negative; above 1000/s the particle cap is reached almost at once.
             _shakeBubbleRate = Mathf.Clamp(_shakeBubbleRate, 0f, 1000f);
             _landingBubbles = Mathf.Clamp(_landingBubbles, 0f, 500f);
+            // A handful at most; they are a detail, not a coating.
+            _clingingBubbles = Mathf.Clamp(_clingingBubbles, 0, 64);
             // 1 = true size; beyond 10 bubbles would look like marbles.
             _visualScale = Mathf.Clamp(_visualScale, 1f, 10f);
         }

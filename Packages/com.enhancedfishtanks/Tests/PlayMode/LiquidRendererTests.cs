@@ -221,8 +221,41 @@ namespace EnhancedFishtanks.Tests
             }
         }
 
+        [UnityTest]
+        public IEnumerator Glass_GetsItsOwnInstance_WithTheLiquidLineAndVeil()
+        {
+            LiquidPreset cola = ScriptableObject.CreateInstance<LiquidPreset>();
+            _created.Add(cola);
+            SetPrivate(cola, "_absorption", 90f);
+            Material sharedGlass = new Material(Shader.Find("EnhancedFishtanks/Glass"));
+            _created.Add(sharedGlass);
+
+            LiquidRenderer water = CreateTank(new Vector3(-2f, 0f, 0f), Quaternion.identity, 0.8f, glass: sharedGlass);
+            LiquidRenderer dark = CreateTank(new Vector3(2f, 0f, 0f), Quaternion.identity, 0.8f, preset: cola, glass: sharedGlass);
+            yield return null;
+            yield return null;
+
+            Material waterGlass = water.transform.parent.Find("Glass").GetComponent<MeshRenderer>().sharedMaterial;
+            Material darkGlass = dark.transform.parent.Find("Glass").GetComponent<MeshRenderer>().sharedMaterial;
+            Assert.AreNotSame(sharedGlass, waterGlass, "the glass must get its own instance");
+            Assert.AreNotSame(waterGlass, darkGlass);
+            Assert.AreEqual(0f, sharedGlass.GetVector("_ContainerCentre").w, "the shared glass material was written to");
+
+            Vector4 waterVeil = waterGlass.GetVector("_LiquidVeil");
+            Vector4 darkVeil = darkGlass.GetVector("_LiquidVeil");
+            Assert.AreEqual(1f, waterGlass.GetVector("_ContainerCentre").w);
+            // 80 % of the default 0.6 m tank centred at y = 0: the liquid line is at 0.18 m.
+            Assert.AreEqual(0.18f, waterVeil.x, 1e-3f);
+            // Veil = the liquid's opacity across the mean width (0.5 + 0.25 m): shader defaults σ = 1.5, opacity 0.92.
+            Assert.AreEqual((1f - Mathf.Exp(-1.5f * 0.75f)) * 0.92f, waterVeil.y, 1e-3f);
+            // Fully absorbing: the veil reaches the liquid's maximum opacity (the preset default 0.95).
+            Assert.That(darkVeil.y, Is.GreaterThanOrEqualTo(0.94f), "a dark liquid should hide the glass behind it");
+            Assert.That(darkVeil.y, Is.GreaterThan(waterVeil.y));
+        }
+
         private LiquidRenderer CreateTank(Vector3 position, Quaternion rotation, float fill,
-            Material surfaceMaterial = null, Material bodyMaterial = null, LiquidPreset preset = null)
+            Material surfaceMaterial = null, Material bodyMaterial = null, LiquidPreset preset = null,
+            Material glass = null)
         {
             // Built inactive so every reference is in place before Awake runs.
             var tank = new GameObject("TestTank");
@@ -243,6 +276,15 @@ namespace EnhancedFishtanks.Tests
             var renderer = liquid.AddComponent<LiquidRenderer>();
             SetPrivate(renderer, "_surfaceRenderer", surface);
             SetPrivate(renderer, "_bodyRenderer", body);
+            if (glass != null)
+            {
+                var glassObject = new GameObject("Glass");
+                glassObject.transform.SetParent(tank.transform, false);
+                glassObject.AddComponent<MeshFilter>();
+                var glassRenderer = glassObject.AddComponent<MeshRenderer>();
+                glassRenderer.sharedMaterial = glass;
+                SetPrivate(renderer, "_glassRenderer", glassRenderer);
+            }
 
             tank.SetActive(true);
             return renderer;

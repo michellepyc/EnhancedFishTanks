@@ -44,6 +44,8 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int RippleId = Shader.PropertyToID("_Ripple");
         private static readonly int SurfaceFrameId = Shader.PropertyToID("_SurfaceFrame");
         private static readonly int SurfaceCentreId = Shader.PropertyToID("_SurfaceCentre");
+        private static readonly int ContainerCentreId = Shader.PropertyToID("_ContainerCentre");
+        private static readonly int LiquidVeilId = Shader.PropertyToID("_LiquidVeil");
         private static readonly int FoamColorId = Shader.PropertyToID("_FoamColor");
         private static readonly int AbsorptionTintId = Shader.PropertyToID("_AbsorptionTint");
         private static readonly int FoamParamsId = Shader.PropertyToID("_FoamParams");
@@ -69,6 +71,11 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private MeshRenderer _bodyRenderer;
 
+        [Tooltip("Optional: the container's glass (EnhancedFishtanks/Glass). It gets its own material instance so " +
+                 "glass seen through the liquid can be veiled by it.")]
+        [SerializeField]
+        private MeshRenderer _glassRenderer;
+
         private IWaterSurface _surface;
         // The container: exactly one of these is set.
         private BoxTankVolume _box;
@@ -77,6 +84,7 @@ namespace EnhancedFishtanks.Liquid
         private ITankMotionSource _motion;
         private Material _surfaceMaterial;
         private Material _bodyMaterial;
+        private Material _glassMaterial;
         private bool _hasLoggedInvalidValue;
 
         // Cosmetic foam: the smoothed amount (0–1) and the decaying burst left by the last landings.
@@ -123,6 +131,11 @@ namespace EnhancedFishtanks.Liquid
             _bodyMaterial = new Material(_bodyRenderer.sharedMaterial) { name = _bodyRenderer.sharedMaterial.name + " (Instance)" };
             _surfaceRenderer.sharedMaterial = _surfaceMaterial;
             _bodyRenderer.sharedMaterial = _bodyMaterial;
+            if (_glassRenderer != null && _glassRenderer.sharedMaterial != null)
+            {
+                _glassMaterial = new Material(_glassRenderer.sharedMaterial) { name = _glassRenderer.sharedMaterial.name + " (Instance)" };
+                _glassRenderer.sharedMaterial = _glassMaterial;
+            }
             ApplyPresetIfChanged();
         }
 
@@ -214,6 +227,11 @@ namespace EnhancedFishtanks.Liquid
             if (_bodyMaterial != null)
             {
                 Destroy(_bodyMaterial);
+            }
+
+            if (_glassMaterial != null)
+            {
+                Destroy(_glassMaterial);
             }
         }
 
@@ -325,6 +343,11 @@ namespace EnhancedFishtanks.Liquid
             _surfaceMaterial.SetVector(SurfaceCentreId, surfaceCentre);
             _bodyMaterial.SetVector(SurfaceCentreId, surfaceCentre);
 
+            if (_glassMaterial != null)
+            {
+                ApplyGlassVeil(worldToContainer, point.y);
+            }
+
             Vector4 ripple = RippleUniform();
             _surfaceMaterial.SetVector(RippleId, ripple);
             _bodyMaterial.SetVector(RippleId, ripple);
@@ -392,6 +415,34 @@ namespace EnhancedFishtanks.Liquid
             float bandWidth = LiquidEffectsMath.FoamBandWidth(_foam, halfWidth);
             float head = LiquidEffectsMath.MeniscusWidth + headThickness * _foam;
             return new Vector4(_foam, bandWidth, head, clock);
+        }
+
+        /// <summary>
+        /// Tells the glass where the liquid is: the container frame (to tell inner from outer glass), the inner
+        /// volume's centre, the rest surface height, and the liquid's opacity across the container's mean width
+        /// W, 1 − mean(exp(−σ·tint·W)) × maximum opacity (the same estimate the liquid's shadow uses).
+        /// </summary>
+        private void ApplyGlassVeil(Matrix4x4 worldToContainer, float surfaceHeight)
+        {
+            Vector4 halfExtents = _bodyMaterial.GetVector(BoxHalfExtentsId);
+            float width = halfExtents.x + halfExtents.z;
+            float sigma = _bodyMaterial.GetFloat(AbsorptionId);
+            Vector4 tint = _bodyMaterial.GetVector(AbsorptionTintId);
+            float maximum = _bodyMaterial.GetColor(WaterColorId).a;
+            float transmitted = (Mathf.Exp(-sigma * tint.x * width) + Mathf.Exp(-sigma * tint.y * width) +
+                                 Mathf.Exp(-sigma * tint.z * width)) / 3f;
+            float opacity = Mathf.Clamp01((1f - transmitted) * maximum);
+            // A lathe's inner volume is centred half-way up its axis; a box's on its origin.
+            Vector4 centre = _lathe != null ? new Vector4(0f, 0.5f * _lathe.Height, 0f, 1f) : new Vector4(0f, 0f, 0f, 1f);
+            var veil = new Vector4(surfaceHeight, opacity, 0f, 0f);
+            if (!MotionMath.IsFinite(veil))
+            {
+                veil = Vector4.zero;
+            }
+
+            _glassMaterial.SetMatrix(WorldToContainerId, worldToContainer);
+            _glassMaterial.SetVector(ContainerCentreId, centre);
+            _glassMaterial.SetVector(LiquidVeilId, veil);
         }
 
         /// <summary>Container type and, for a lathe, its height and packed radius profile.</summary>

@@ -5256,6 +5256,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   _surfaceRenderer: {fileID: 7138546643477178396}
   _bodyRenderer: {fileID: 6648271587664327673}
+  _glassRenderer: {fileID: 358145230067406458}
 --- !u!1 &5370680488533085589
 GameObject:
   m_ObjectHideFlags: 0
@@ -5348,7 +5349,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a38ef9f11e7c749bc84621712ba01ef8, type: 2}
+  - {fileID: 2100000, guid: 6424f07af010c49278a4172d83084cfb, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

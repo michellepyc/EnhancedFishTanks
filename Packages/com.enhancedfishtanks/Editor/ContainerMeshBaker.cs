@@ -1,5 +1,6 @@
 using System.IO;
 using EnhancedFishtanks.Containers;
+using EnhancedFishtanks.Tank;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -141,7 +142,8 @@ namespace EnhancedFishtanks.Editor
             return existing;
         }
 
-        private static string FolderForSceneObject(Component component)
+        /// <summary>The <c>Meshes</c> folder next to the scene <paramref name="component"/> is in (or under Assets).</summary>
+        internal static string FolderForSceneObject(Component component)
         {
             string scenePath = component.gameObject.scene.path;
             string sceneFolder = string.IsNullOrEmpty(scenePath) ? "Assets" : Path.GetDirectoryName(scenePath);
@@ -166,8 +168,8 @@ namespace EnhancedFishtanks.Editor
     }
 
     /// <summary>
-    /// Shared inspector for container mesh generators: the default fields plus the outer size and a one-click bake
-    /// button.
+    /// Shared inspector for container mesh generators: the default fields plus the outer size, a warning when the
+    /// baked meshes no longer match the settings, and a one-click bake button.
     /// </summary>
     public abstract class ContainerMeshEditorBase : UnityEditor.Editor
     {
@@ -176,34 +178,9 @@ namespace EnhancedFishtanks.Editor
             DrawDefaultInspector();
 
             var container = (IContainerMeshSource)target;
-            var component = (Component)target;
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Outer size (m)", container.OuterSize.ToString("F3"));
-
-            if (GUILayout.Button("Bake container meshes"))
-            {
-                PrefabStage stage = PrefabStageUtility.GetPrefabStage(component.gameObject);
-                string assetPath = AssetDatabase.GetAssetPath(component.gameObject);
-                if (!string.IsNullOrEmpty(assetPath))
-                {
-                    ContainerMeshBaker.BakePrefabAsset(assetPath);
-                }
-                else if (stage != null)
-                {
-                    string folder = Path.Combine(Path.GetDirectoryName(stage.assetPath) ?? "Assets", "Meshes")
-                        .Replace('\\', '/');
-                    ContainerMeshBaker.Bake(container, folder,
-                        Path.GetFileNameWithoutExtension(stage.assetPath));
-                }
-                else
-                {
-                    string scenePath = component.gameObject.scene.path;
-                    string folder = Path.Combine(
-                        string.IsNullOrEmpty(scenePath) ? "Assets" : Path.GetDirectoryName(scenePath) ?? "Assets",
-                        "Meshes").Replace('\\', '/');
-                    ContainerMeshBaker.Bake(container, folder);
-                }
-            }
+            ContainerBakeStatus.Draw(((Component)target).gameObject, true);
         }
     }
 
@@ -217,5 +194,91 @@ namespace EnhancedFishtanks.Editor
     [CustomEditor(typeof(LatheContainerMesh))]
     public sealed class LatheContainerMeshEditor : ContainerMeshEditorBase
     {
+    }
+
+    /// <summary>
+    /// Inspector for <see cref="BoxTankVolume"/>: the default fields, then a warning with a bake button when a changed
+    /// size or open face has left the glass out of date.
+    /// </summary>
+    [CustomEditor(typeof(BoxTankVolume))]
+    public sealed class BoxTankVolumeEditor : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            DrawDefaultInspector();
+            ContainerBakeStatus.Draw(((Component)target).gameObject, false);
+        }
+    }
+
+    /// <summary>
+    /// Inspector for <see cref="LatheTankVolume"/>: the default fields, then a warning with a bake button when a
+    /// changed profile has left the glass out of date.
+    /// </summary>
+    [CustomEditor(typeof(LatheTankVolume))]
+    public sealed class LatheTankVolumeEditor : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            DrawDefaultInspector();
+            ContainerBakeStatus.Draw(((Component)target).gameObject, false);
+        }
+    }
+
+    /// <summary>
+    /// Draws whether a container's baked meshes match its settings (<see cref="ContainerMeshStatus"/>) and bakes them
+    /// in place on request: into the prefab asset, the open prefab stage, or a <c>Meshes</c> folder next to the scene.
+    /// </summary>
+    public static class ContainerBakeStatus
+    {
+        /// <summary>
+        /// Draws a warning and a bake button when the meshes of the container on <paramref name="gameObject"/> are out
+        /// of date. With <paramref name="alwaysShowButton"/> the button is shown even when they are current.
+        /// </summary>
+        public static void Draw(GameObject gameObject, bool alwaysShowButton)
+        {
+            var source = gameObject.GetComponent<IContainerMeshSource>();
+            var volume = gameObject.GetComponent<ITankVolume>();
+            if (source == null || volume == null)
+            {
+                return;
+            }
+
+            string problem = ContainerMeshStatus.FindProblem(source, volume.LocalBounds);
+            if (problem != null)
+            {
+                EditorGUILayout.HelpBox(problem + " Bake the container meshes so the glass and liquid match.",
+                    MessageType.Warning);
+            }
+
+            if ((problem != null || alwaysShowButton) && GUILayout.Button("Bake container meshes"))
+            {
+                BakeInPlace(source);
+            }
+        }
+
+        /// <summary>
+        /// Bakes <paramref name="container"/> where it lives: a prefab asset is baked and saved; in a prefab stage the
+        /// meshes go next to the prefab, named after it; a scene object's go next to the scene, named after the object.
+        /// </summary>
+        public static void BakeInPlace(IContainerMeshSource container)
+        {
+            GameObject gameObject = ((Component)container).gameObject;
+            PrefabStage stage = PrefabStageUtility.GetPrefabStage(gameObject);
+            string assetPath = AssetDatabase.GetAssetPath(gameObject);
+            if (!string.IsNullOrEmpty(assetPath))
+            {
+                ContainerMeshBaker.BakePrefabAsset(assetPath);
+            }
+            else if (stage != null)
+            {
+                string folder = Path.Combine(Path.GetDirectoryName(stage.assetPath) ?? "Assets", "Meshes")
+                    .Replace('\\', '/');
+                ContainerMeshBaker.Bake(container, folder, Path.GetFileNameWithoutExtension(stage.assetPath));
+            }
+            else
+            {
+                ContainerMeshBaker.Bake(container, ContainerMeshBaker.FolderForSceneObject((Component)container));
+            }
+        }
     }
 }

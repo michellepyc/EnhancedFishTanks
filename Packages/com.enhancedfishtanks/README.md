@@ -24,6 +24,11 @@ Rigidbody. The package exposes three interfaces that agents such as fish can con
 | `KeepInside(ref pos, ref vel, margin)` | Clamp to walls + surface and bounce the velocity (replaces a box clamp) |
 | `AvoidanceSteering(localPos, edgeMargin, strength)` | Soft push away from walls and surface (add to velocity) |
 | `RandomPointUnderwater(margin, random)` | Spawn point in the water |
+| `Motion` | The tank's `ITankMotionSource`: velocity, acceleration (gravity excluded), angular velocity, `Agitation` |
+| `FillLevel01` (get/set) | How full the tank is, 0–1, as the fill of the upright tank (the amount of liquid, kept when tilted) |
+| `LiquidVolume`, `MaximumVolume` | Liquid in the tank and when full (m³; 1 L = 0.001 m³) |
+| `AddLiquid(m³)`, `RemoveLiquid(m³)` | Change the amount; each returns how much actually changed (capped at full and empty) |
+| `Surface`, `Volume`, `Liquid` | The `IWaterSurface`, `ITankVolume` and `LiquidSlosh` behind it, for anything not wrapped here |
 
 The surface follows the actual waves, the walls follow the real shape (box, cup or bottle), and fish also stay above
 water that has lifted off the floor after a hard downward jerk. Example, inside a boids script on the tank root:
@@ -40,7 +45,28 @@ velocity += water.AvoidanceSteering(position, edgeMargin, turnFactor);          
 water.KeepInside(ref position, ref velocity, 0.03f);                            // hard limit + bounce
 ```
 
+Fish that are children of the tank reach all of it with one call, even from their own `Awake`:
+
+```csharp
+FishTankWater water = GetComponentInParent<FishTankWater>();
+float stressInput = water.Motion.Agitation;  // smoothed, 0 at rest
+water.FillLevel01 = 0.5f;                    // half the water; the surface moves at the next update
+```
+
+Changes to the liquid show from the next frame, and liquid above an opening of a tilted container pours out.
+
 Sizes are in metres: the default tank is 1.0 × 0.6 × 0.5 m, the bottle 25 cm tall, the cup 10 cm.
+
+## Editing in the Inspector
+
+- **Liquid Slosh** has **Empty / Half / Full** buttons and, in play mode, a live readout: litres held and poured out,
+  the tank's agitation, the peak wave height, the room left for waves, and any lift-off.
+- **Box Tank Volume**, **Lathe Tank Volume** and the container mesh components warn when the baked glass or liquid no
+  longer matches the settings (after changing a size, the open faces or a lathe profile) and offer a
+  **Bake container meshes** button. A scene object's meshes go to a `Meshes` folder next to the scene; a prefab's
+  next to the prefab.
+- New liquids: **Create › Enhanced Fishtanks › Liquid Preset** (colour, viscosity, foam), then assign it on
+  **Liquid Slosh**. New cup or bottle shapes: **Create › Enhanced Fishtanks › Lathe Profile**.
 
 ## Open faces and pouring
 

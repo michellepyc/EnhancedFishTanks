@@ -22,20 +22,20 @@ namespace EnhancedFishtanks.Tests
         [TestCase(0.5f, 0.48f, 7.83f)]
         public void RectangularFrequency_MatchesSanityValues(float length, float depth, float expected)
         {
-            Assert.AreEqual(expected, SloshMath.RectangularFrequency(length, depth), 0.01f);
+            Assert.AreEqual(expected, BoxModes.FirstModeFrequency(length, depth), 0.01f);
         }
 
         [Test]
         public void CylindricalFrequency_MatchesSanityValue()
         {
-            Assert.AreEqual(21.24f, SloshMath.CylindricalFrequency(0.04f, 0.08f), 0.01f);
+            Assert.AreEqual(21.24f, CylinderModes.FirstModeFrequency(0.04f, 0.08f), 0.01f);
         }
 
         [Test]
         public void Frequency_ClampsDepthToFiveMillimetres()
         {
-            Assert.AreEqual(SloshMath.RectangularFrequency(1f, 0.005f), SloshMath.RectangularFrequency(1f, 0f));
-            Assert.That(SloshMath.RectangularFrequency(1f, 0f), Is.GreaterThan(0f));
+            Assert.AreEqual(BoxModes.FirstModeFrequency(1f, 0.005f), BoxModes.FirstModeFrequency(1f, 0f));
+            Assert.That(BoxModes.FirstModeFrequency(1f, 0f), Is.GreaterThan(0f));
         }
 
         [Test]
@@ -44,16 +44,16 @@ namespace EnhancedFishtanks.Tests
             // ω² = g k tanh(kh), k = mπ/L. In deep water ω ∝ √m, so mode 3 is about √3 × faster.
             for (int i = 0; i < SloshMath.ModesPerAxis; i++)
             {
-                int m = SloshMath.ModeNumber(i);
+                int m = BoxModes.ModeNumber(i);
                 float k = m * Mathf.PI / Length;
                 float expected = Mathf.Sqrt(SloshMath.Gravity * k * (float)System.Math.Tanh(k * Depth));
                 Assert.AreEqual(expected,
-                    SloshMath.ModeFrequency(SloshMath.Gravity, SloshMath.ModeWavenumber(Length, m), Depth), 1e-3f);
+                    SloshMath.ModeFrequency(SloshMath.Gravity, BoxModes.Wavenumber(Length, m), Depth), 1e-3f);
             }
 
             Assert.AreEqual(new[] { 1, 3, 5, 7 }, new[]
             {
-                SloshMath.ModeNumber(0), SloshMath.ModeNumber(1), SloshMath.ModeNumber(2), SloshMath.ModeNumber(3)
+                BoxModes.ModeNumber(0), BoxModes.ModeNumber(1), BoxModes.ModeNumber(2), BoxModes.ModeNumber(3)
             });
         }
 
@@ -67,12 +67,12 @@ namespace EnhancedFishtanks.Tests
                 for (int s = 0; s < samples; s++)
                 {
                     float x = -0.5f * Length + (s + 0.5f) * Length / samples;
-                    integral += SloshMath.ModeShape(Length, m, x) * Length / samples;
+                    integral += BoxModes.Shape(Length, m, x) * Length / samples;
                 }
 
                 // Every mode adds no volume: the sloshing surface always holds the same liquid.
                 Assert.AreEqual(0f, integral, 1e-4f, $"mode {m}");
-                Assert.AreEqual(m % 2 == 0, SloshMath.ModeForcingCoefficient(Length, m, Depth) == 0f, $"mode {m}");
+                Assert.AreEqual(m % 2 == 0, BoxModes.ForcingCoefficient(Length, m, Depth) == 0f, $"mode {m}");
             }
         }
 
@@ -86,18 +86,18 @@ namespace EnhancedFishtanks.Tests
             float meanSlope = 0f;
             for (int i = 0; i < SloshMath.ModesPerAxis; i++)
             {
-                int m = SloshMath.ModeNumber(i);
-                float omega = SloshMath.ModeFrequency(SloshMath.Gravity, SloshMath.ModeWavenumber(Length, m), Depth);
-                float q = SloshMath.ModeForcingCoefficient(Length, m, Depth);
+                int m = BoxModes.ModeNumber(i);
+                float omega = SloshMath.ModeFrequency(SloshMath.Gravity, BoxModes.Wavenumber(Length, m), Depth);
+                float q = BoxModes.ForcingCoefficient(Length, m, Depth);
                 var state = new SloshModeState();
                 for (int f = 0; f < 600; f++)
                 {
-                    SloshMath.StepMode(ref state, omega, 0.3f, q * acceleration, 1f / 60f);
+                    SloshIntegrator.Step(ref state, omega, 0.3f, q * acceleration, 1f / 60f);
                 }
 
                 float expected = 4f * Length * acceleration / (m * m * Mathf.PI * Mathf.PI * SloshMath.Gravity);
                 Assert.AreEqual(expected, state.Amplitude, 0.01f * expected, $"mode {m}");
-                meanSlope += state.Amplitude * SloshMath.ModeMeanSlopeFactor(Length, m);
+                meanSlope += state.Amplitude * BoxModes.MeanSlopeFactor(Length, m);
             }
 
             float quasiStatic = -acceleration / SloshMath.Gravity;
@@ -108,11 +108,11 @@ namespace EnhancedFishtanks.Tests
         public void WaterPilesUpAtTheBack_WhenTheTankAcceleratesForward()
         {
             // Accelerating towards +x: the steady first-mode surface is higher at −x than at +x.
-            float q = SloshMath.ModeForcingCoefficient(Length, 1, Depth);
-            float omega = SloshMath.RectangularFrequency(Length, Depth);
+            float q = BoxModes.ForcingCoefficient(Length, 1, Depth);
+            float omega = BoxModes.FirstModeFrequency(Length, Depth);
             float amplitude = q * 2f / (omega * omega);
-            float back = amplitude * SloshMath.ModeShape(Length, 1, -0.5f * Length);
-            float front = amplitude * SloshMath.ModeShape(Length, 1, 0.5f * Length);
+            float back = amplitude * BoxModes.Shape(Length, 1, -0.5f * Length);
+            float front = amplitude * BoxModes.Shape(Length, 1, 0.5f * Length);
             Assert.That(back, Is.GreaterThan(0f));
             Assert.That(front, Is.LessThan(0f));
         }
@@ -120,23 +120,23 @@ namespace EnhancedFishtanks.Tests
         [Test]
         public void EffectiveGravity_ChangesFrequency_AndIsClamped()
         {
-            float k = SloshMath.ModeWavenumber(Length, 1);
-            float normal = SloshMath.ModeFrequency(SloshMath.EffectiveGravity(0f), k, Depth);
-            float lifted = SloshMath.ModeFrequency(SloshMath.EffectiveGravity(SloshMath.Gravity), k, Depth);
+            float k = BoxModes.Wavenumber(Length, 1);
+            float normal = SloshMath.ModeFrequency(SloshForcing.EffectiveGravity(0f), k, Depth);
+            float lifted = SloshMath.ModeFrequency(SloshForcing.EffectiveGravity(SloshMath.Gravity), k, Depth);
             // Doubling gravity raises ω by √2.
             Assert.AreEqual(Mathf.Sqrt(2f) * normal, lifted, 1e-3f);
 
-            Assert.AreEqual(SloshMath.MinimumGravityFraction * SloshMath.Gravity,
-                SloshMath.EffectiveGravity(-2f * SloshMath.Gravity), 1e-4f);
-            Assert.AreEqual(SloshMath.MaximumGravityFactor * SloshMath.Gravity,
-                SloshMath.EffectiveGravity(10f * SloshMath.Gravity), 1e-4f);
+            Assert.AreEqual(SloshForcing.MinimumGravityFraction * SloshMath.Gravity,
+                SloshForcing.EffectiveGravity(-2f * SloshMath.Gravity), 1e-4f);
+            Assert.AreEqual(SloshForcing.MaximumGravityFactor * SloshMath.Gravity,
+                SloshForcing.EffectiveGravity(10f * SloshMath.Gravity), 1e-4f);
         }
 
         [Test]
         public void FreeDecay_FollowsExpEnvelope()
         {
             // Release from β = 0.1 at rest and compare each positive peak with 0.1·exp(−ζωt).
-            float omega = SloshMath.RectangularFrequency(Length, Depth);
+            float omega = BoxModes.FirstModeFrequency(Length, Depth);
             const float zeta = TestDampingRatio;
             const float dt = 1f / 240f;
             var state = new SloshModeState { Amplitude = 0.1f };
@@ -146,7 +146,7 @@ namespace EnhancedFishtanks.Tests
             int peaks = 0;
             for (int i = 1; i <= 240 * 20; i++)
             {
-                SloshMath.StepMode(ref state, omega, zeta, 0f, dt);
+                SloshIntegrator.Step(ref state, omega, zeta, 0f, dt);
                 if (previousRate > 0f && state.Rate <= 0f && state.Amplitude > 0f)
                 {
                     float t = i * dt;
@@ -166,8 +166,8 @@ namespace EnhancedFishtanks.Tests
         public void FrameRateIndependent_60vs144Hz()
         {
             // a = 2 m/s² for 0.5 s, then free motion until t = 2 s, at two frame rates.
-            float omega = SloshMath.RectangularFrequency(Length, Depth);
-            float q = SloshMath.ModeForcingCoefficient(Length, 1, Depth);
+            float omega = BoxModes.FirstModeFrequency(Length, Depth);
+            float q = BoxModes.ForcingCoefficient(Length, 1, Depth);
             float at60 = Simulate(60, omega, q, out float peak60);
             float at144 = Simulate(144, omega, q, out _);
 
@@ -194,7 +194,7 @@ namespace EnhancedFishtanks.Tests
         public void KeuleganDamping_ReproducesPublishedValue()
         {
             // Bäuerlein & Avila (2021): water, w = 0.5 m, b = 0.05 m, h = 0.4 m, ω = 7.80 rad/s → γ₁ = 5.57·10⁻³.
-            float zeta = SloshMath.RectangularViscousDamping(1e-6f, 0.5f, 0.05f, 0.4f, 7.80f);
+            float zeta = SloshDamping.BoxWalls(1e-6f, 0.5f, 0.05f, 0.4f, 7.80f);
             Assert.AreEqual(5.57e-3f, zeta, 0.02f * 5.57e-3f);
         }
 
@@ -206,11 +206,11 @@ namespace EnhancedFishtanks.Tests
             float previous = 0f;
             for (int i = 0; i < SloshMath.ModesPerAxis; i++)
             {
-                int m = SloshMath.ModeNumber(i);
-                float k = SloshMath.ModeWavenumber(Length, m);
+                int m = BoxModes.ModeNumber(i);
+                float k = BoxModes.Wavenumber(Length, m);
                 float omega = SloshMath.ModeFrequency(SloshMath.Gravity, k, Depth);
-                float zeta = SloshMath.RectangularViscousDamping(honey, Length, 0.5f, Depth, omega, m) +
-                             SloshMath.BulkViscousDamping(honey, k, omega);
+                float zeta = SloshDamping.BoxWalls(honey, Length, 0.5f, Depth, omega, m) +
+                             SloshDamping.Bulk(honey, k, omega);
                 Assert.That(zeta, Is.GreaterThan(previous), $"mode {m}");
                 previous = zeta;
             }
@@ -223,16 +223,16 @@ namespace EnhancedFishtanks.Tests
             const float nu = 1e-6f;
             const float radius = 0.04f;
             float expected = 0.83f * Mathf.Sqrt(nu / (Mathf.Sqrt(SloshMath.Gravity) * Mathf.Pow(radius, 1.5f)));
-            Assert.AreEqual(expected, SloshMath.CylindricalViscousDamping(nu, radius, 10f * radius), 1e-5f);
+            Assert.AreEqual(expected, SloshDamping.CylinderWalls(nu, radius, 10f * radius), 1e-5f);
         }
 
         [Test]
         public void ViscousDamping_OrdersLiquids_AndScalesWithRootViscosity()
         {
-            float omega = SloshMath.RectangularFrequency(Length, Depth);
-            float water = SloshMath.RectangularViscousDamping(1e-6f, Length, 0.5f, Depth, omega);
-            float oil = SloshMath.RectangularViscousDamping(9e-5f, Length, 0.5f, Depth, omega);
-            float honey = SloshMath.RectangularViscousDamping(2e-3f, Length, 0.5f, Depth, omega);
+            float omega = BoxModes.FirstModeFrequency(Length, Depth);
+            float water = SloshDamping.BoxWalls(1e-6f, Length, 0.5f, Depth, omega);
+            float oil = SloshDamping.BoxWalls(9e-5f, Length, 0.5f, Depth, omega);
+            float honey = SloshDamping.BoxWalls(2e-3f, Length, 0.5f, Depth, omega);
 
             // Real water in a 1 m tank is very lightly damped (~0.001): linear theory alone rings for minutes.
             Assert.That(water, Is.InRange(5e-4f, 2e-3f));
@@ -250,16 +250,16 @@ namespace EnhancedFishtanks.Tests
             const float radius = 0.04f;
             const float depth = 0.07f;
             const float honey = 2e-3f;
-            float omega = SloshMath.CylindricalFrequency(radius, depth);
-            float zeta = SloshMath.CylindricalViscousDamping(honey, radius, depth) +
-                         SloshMath.BulkViscousDamping(honey, SloshMath.CylinderFirstModeRoot / radius, omega);
+            float omega = CylinderModes.FirstModeFrequency(radius, depth);
+            float zeta = SloshDamping.CylinderWalls(honey, radius, depth) +
+                         SloshDamping.Bulk(honey, CylinderModes.FirstRoot / radius, omega);
             Assert.That(zeta, Is.GreaterThan(0.5f));
 
             var state = new SloshModeState { Amplitude = 0.1f };
             float deepestOvershoot = 0f;
             for (int i = 0; i < 240 * 3; i++)
             {
-                SloshMath.StepMode(ref state, omega, zeta, 0f, 1f / 240f);
+                SloshIntegrator.Step(ref state, omega, zeta, 0f, 1f / 240f);
                 deepestOvershoot = Mathf.Min(deepestOvershoot, state.Amplitude);
             }
 
@@ -270,9 +270,9 @@ namespace EnhancedFishtanks.Tests
         [Test]
         public void AmplitudeDamping_GrowsWithAmplitude_AndEnvelopeIsSteady()
         {
-            Assert.AreEqual(0f, SloshMath.AmplitudeDamping(8f, 0f));
-            Assert.AreEqual(8f * 0.1f, SloshMath.AmplitudeDamping(8f, 0.1f), 1e-6f);
-            Assert.That(SloshMath.AmplitudeDamping(8f, 0.1f), Is.GreaterThan(SloshMath.AmplitudeDamping(8f, 0.02f)));
+            Assert.AreEqual(0f, SloshDamping.LargeAmplitude(8f, 0f));
+            Assert.AreEqual(8f * 0.1f, SloshDamping.LargeAmplitude(8f, 0.1f), 1e-6f);
+            Assert.That(SloshDamping.LargeAmplitude(8f, 0.1f), Is.GreaterThan(SloshDamping.LargeAmplitude(8f, 0.02f)));
 
             // For β = A·cos(ωt), β̇ = −Aω·sin(ωt), the envelope is A at every phase.
             const float amplitude = 0.05f;
@@ -293,7 +293,7 @@ namespace EnhancedFishtanks.Tests
         {
             // With ζ(A) = ζ₀ + c·A/L, the first halving of a big slosh (12 cm at the wall of a 1 m tank) takes much
             // less time than the halving of a small one (5 mm), as in real tanks.
-            float omega = SloshMath.RectangularFrequency(Length, Depth);
+            float omega = BoxModes.FirstModeFrequency(Length, Depth);
             Assert.That(HalvingTime(0.12f, omega), Is.LessThan(0.5f * HalvingTime(0.005f, omega)));
         }
 
@@ -306,8 +306,8 @@ namespace EnhancedFishtanks.Tests
             float t = 0f;
             while (SloshMath.ModeEnvelope(state, omega) > 0.5f * startAmplitude && t < 60f)
             {
-                float zeta = baseDamping + SloshMath.AmplitudeDamping(coefficient, SloshMath.ModeEnvelope(state, omega) / Length);
-                SloshMath.StepMode(ref state, omega, zeta, 0f, dt);
+                float zeta = baseDamping + SloshDamping.LargeAmplitude(coefficient, SloshMath.ModeEnvelope(state, omega) / Length);
+                SloshIntegrator.Step(ref state, omega, zeta, 0f, dt);
                 t += dt;
             }
 
@@ -322,7 +322,7 @@ namespace EnhancedFishtanks.Tests
             for (int i = 0; i < frameRate * 2; i++)
             {
                 float a = i < frameRate / 2 ? 2f : 0f;
-                SloshMath.StepMode(ref state, omega, TestDampingRatio, forcingCoefficient * a, dt);
+                SloshIntegrator.Step(ref state, omega, TestDampingRatio, forcingCoefficient * a, dt);
                 peak = Mathf.Max(peak, Mathf.Abs(state.Amplitude));
             }
 

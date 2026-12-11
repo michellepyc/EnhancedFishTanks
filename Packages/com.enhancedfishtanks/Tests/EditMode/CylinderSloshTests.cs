@@ -18,7 +18,7 @@ namespace EnhancedFishtanks.Tests
         [TestCase(-1f, -0.4400506f)]
         public void BesselJ1_MatchesReferenceValues(float x, float expected)
         {
-            Assert.AreEqual(expected, SloshMath.BesselJ1(x), 1e-6f);
+            Assert.AreEqual(expected, CylinderModes.BesselJ1(x), 1e-6f);
         }
 
         [Test]
@@ -26,16 +26,16 @@ namespace EnhancedFishtanks.Tests
         {
             for (int i = 0; i < SloshMath.ModesPerAxis; i++)
             {
-                float xi = SloshMath.CylinderModeRoot(i);
-                float derivative = (SloshMath.BesselJ1(xi + 1e-3f) - SloshMath.BesselJ1(xi - 1e-3f)) / 2e-3f;
+                float xi = CylinderModes.Root(i);
+                float derivative = (CylinderModes.BesselJ1(xi + 1e-3f) - CylinderModes.BesselJ1(xi - 1e-3f)) / 2e-3f;
                 Assert.AreEqual(0f, derivative, 1e-3f, $"J1'({xi})");
-                Assert.AreEqual(SloshMath.BesselJ1(xi), SloshMath.CylinderModeWallValue(i), 1e-5f);
+                Assert.AreEqual(CylinderModes.BesselJ1(xi), CylinderModes.WallValue(i), 1e-5f);
 
                 // +1 at the wall on the axis, −1 opposite, 0 across.
-                Assert.AreEqual(1f, SloshMath.CylinderModeShape(Radius, i, Radius, 0f), 1e-4f);
-                Assert.AreEqual(-1f, SloshMath.CylinderModeShape(Radius, i, -Radius, 0f), 1e-4f);
-                Assert.AreEqual(0f, SloshMath.CylinderModeShape(Radius, i, 0f, Radius), 1e-5f);
-                Assert.That(SloshMath.CylinderModeShapeMaximum(i), Is.GreaterThanOrEqualTo(1f));
+                Assert.AreEqual(1f, CylinderModes.Shape(Radius, i, Radius, 0f), 1e-4f);
+                Assert.AreEqual(-1f, CylinderModes.Shape(Radius, i, -Radius, 0f), 1e-4f);
+                Assert.AreEqual(0f, CylinderModes.Shape(Radius, i, 0f, Radius), 1e-5f);
+                Assert.That(CylinderModes.ShapeMaximum(i), Is.GreaterThanOrEqualTo(1f));
             }
         }
 
@@ -59,7 +59,7 @@ namespace EnhancedFishtanks.Tests
                         float x = r * Mathf.Cos(theta);
                         float z = r * Mathf.Sin(theta);
                         double area = r * (Radius / radialSteps) * (2.0 * Mathf.PI / angularSteps);
-                        float psi = SloshMath.CylinderModeShape(Radius, i, x, z);
+                        float psi = CylinderModes.Shape(Radius, i, x, z);
                         xPsi += x * psi * area;
                         psiSquared += psi * psi * area;
                         xSquared += x * x * area;
@@ -67,15 +67,15 @@ namespace EnhancedFishtanks.Tests
                 }
 
                 // Projection of x onto ψ: 2R/(ξ² − 1) → forcing Q = −k tanh(kh)·projection.
-                float xi = SloshMath.CylinderModeRoot(i);
-                float k = SloshMath.CylinderModeWavenumber(Radius, i);
+                float xi = CylinderModes.Root(i);
+                float k = CylinderModes.Wavenumber(Radius, i);
                 float projection = (float)(xPsi / psiSquared);
                 Assert.AreEqual(2f * Radius / (xi * xi - 1f), projection, 0.01f * Mathf.Abs(projection), $"mode {i}");
                 Assert.AreEqual(-k * SloshMath.Tanh(k * Depth) * projection,
-                    SloshMath.CylinderModeForcingCoefficient(Radius, i, Depth), 0.01f * Mathf.Abs(projection * k));
+                    CylinderModes.ForcingCoefficient(Radius, i, Depth), 0.01f * Mathf.Abs(projection * k));
 
                 float meanSlope = (float)(xPsi / xSquared);
-                Assert.AreEqual(meanSlope, SloshMath.CylinderModeMeanSlopeFactor(Radius, i), 0.01f * meanSlope, $"mode {i}");
+                Assert.AreEqual(meanSlope, CylinderModes.MeanSlopeFactor(Radius, i), 0.01f * meanSlope, $"mode {i}");
             }
         }
 
@@ -87,16 +87,16 @@ namespace EnhancedFishtanks.Tests
             float meanSlope = 0f;
             for (int i = 0; i < SloshMath.ModesPerAxis; i++)
             {
-                float k = SloshMath.CylinderModeWavenumber(Radius, i);
+                float k = CylinderModes.Wavenumber(Radius, i);
                 float omega = SloshMath.ModeFrequency(SloshMath.Gravity, k, Depth);
-                float q = SloshMath.CylinderModeForcingCoefficient(Radius, i, Depth);
+                float q = CylinderModes.ForcingCoefficient(Radius, i, Depth);
                 var state = new SloshModeState();
                 for (int f = 0; f < 240 * 5; f++)
                 {
-                    SloshMath.StepMode(ref state, omega, 0.3f, q * acceleration, 1f / 240f);
+                    SloshIntegrator.Step(ref state, omega, 0.3f, q * acceleration, 1f / 240f);
                 }
 
-                meanSlope += state.Amplitude * SloshMath.CylinderModeMeanSlopeFactor(Radius, i);
+                meanSlope += state.Amplitude * CylinderModes.MeanSlopeFactor(Radius, i);
             }
 
             float quasiStatic = -acceleration / SloshMath.Gravity;

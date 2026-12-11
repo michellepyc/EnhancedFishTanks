@@ -20,12 +20,12 @@ namespace EnhancedFishtanks.Tests
             const float upward = 2f;
             float k = 2f * Mathf.PI;
             float omega = SloshMath.ModeFrequency(SloshMath.Gravity, k, depth);
-            float forcing = SloshMath.VerticalResponseForcing(response, 1f, halfWidth, k, depth, upward);
+            float forcing = SloshForcing.VerticalResponse(response, 1f, halfWidth, k, depth, upward);
 
             var state = new SloshModeState();
             for (int i = 0; i < 240 * 20; i++)
             {
-                SloshMath.StepMode(ref state, omega, 0.3f, forcing, 1f / 240f);
+                SloshIntegrator.Step(ref state, omega, 0.3f, forcing, 1f / 240f);
             }
 
             float expected = response * halfWidth * upward / SloshMath.Gravity;
@@ -36,17 +36,17 @@ namespace EnhancedFishtanks.Tests
         [Test]
         public void VerticalResponse_IsZeroForIdealFluidOrStillContainer()
         {
-            Assert.AreEqual(0f, SloshMath.VerticalResponseForcing(0f, 1f, 0.5f, 6.28f, 0.48f, 5f));
-            Assert.AreEqual(0f, SloshMath.VerticalResponseForcing(0.1f, 1f, 0.5f, 6.28f, 0.48f, 0f));
+            Assert.AreEqual(0f, SloshForcing.VerticalResponse(0f, 1f, 0.5f, 6.28f, 0.48f, 5f));
+            Assert.AreEqual(0f, SloshForcing.VerticalResponse(0.1f, 1f, 0.5f, 6.28f, 0.48f, 0f));
         }
 
         [Test]
         public void ResponseWeights_FallOffWithTheSquareOfTheWavenumber()
         {
-            Assert.AreEqual(1f, SloshMath.EvenModeResponseWeight(0), 1e-6f);
-            Assert.AreEqual(0.25f, SloshMath.EvenModeResponseWeight(1), 1e-6f);
-            Assert.AreEqual(1f, SloshMath.CylinderAxisymmetricResponseWeight(0), 1e-6f);
-            Assert.AreEqual(0.2983f, SloshMath.CylinderAxisymmetricResponseWeight(1), 1e-3f);
+            Assert.AreEqual(1f, BoxModes.EvenModeResponseWeight(0), 1e-6f);
+            Assert.AreEqual(0.25f, BoxModes.EvenModeResponseWeight(1), 1e-6f);
+            Assert.AreEqual(1f, CylinderModes.AxisymmetricResponseWeight(0), 1e-6f);
+            Assert.AreEqual(0.2983f, CylinderModes.AxisymmetricResponseWeight(1), 1e-3f);
         }
 
         [TestCase(0f)]
@@ -57,7 +57,7 @@ namespace EnhancedFishtanks.Tests
             var state = new LiftOffState();
             for (int i = 0; i < 60; i++)
             {
-                Assert.AreEqual(0f, SloshMath.StepLiftOff(ref state, upward, 0.1f, 1f / 60f));
+                Assert.AreEqual(0f, LiftOffMath.Step(ref state, upward, 0.1f, 1f / 60f));
             }
 
             Assert.AreEqual(0f, state.Gap);
@@ -79,7 +79,7 @@ namespace EnhancedFishtanks.Tests
             while (time < 2f && impactSpeed == 0f)
             {
                 float upward = time < pullTime ? -2f * SloshMath.Gravity : 0f;
-                impactSpeed = SloshMath.StepLiftOff(ref state, upward, 1f, dt);
+                impactSpeed = LiftOffMath.Step(ref state, upward, 1f, dt);
                 maxGap = Mathf.Max(maxGap, state.Gap);
                 time += dt;
             }
@@ -100,7 +100,7 @@ namespace EnhancedFishtanks.Tests
             var state = new LiftOffState();
             for (int i = 0; i < 120; i++)
             {
-                SloshMath.StepLiftOff(ref state, -3f * SloshMath.Gravity, 0.05f, 1f / 60f);
+                LiftOffMath.Step(ref state, -3f * SloshMath.Gravity, 0.05f, 1f / 60f);
             }
 
             Assert.AreEqual(0.05f, state.Gap, 1e-6f);
@@ -111,9 +111,9 @@ namespace EnhancedFishtanks.Tests
         public void LandingSplash_ThrowsTheCentreUp_AndOnlyForARealImpact()
         {
             // Positive β raises the walls, so a negative rate raises the centre.
-            Assert.AreEqual(-0.3f, SloshMath.LandingSplashRate(0.3f, 1f), 1e-6f);
-            Assert.AreEqual(0f, SloshMath.LandingSplashRate(0.3f, -1f));
-            Assert.AreEqual(0f, SloshMath.LandingSplashRate(0f, 2f));
+            Assert.AreEqual(-0.3f, LiftOffMath.LandingSplashRate(0.3f, 1f), 1e-6f);
+            Assert.AreEqual(0f, LiftOffMath.LandingSplashRate(0.3f, -1f));
+            Assert.AreEqual(0f, LiftOffMath.LandingSplashRate(0f, 2f));
         }
     }
 }

@@ -40,7 +40,7 @@ namespace EnhancedFishtanks.Tests
             yield return null;
 
             // ω² = g·k·tanh(kh), k = 1.8412/R, h = 70 % of 10 cm.
-            Assert.AreEqual(SloshMath.CylindricalFrequency(CupRadius, 0.07f), slosh.NaturalFrequencyX, 0.01f);
+            Assert.AreEqual(CylinderModes.FirstModeFrequency(CupRadius, 0.07f), slosh.NaturalFrequencyX, 0.01f);
 
             motion.ImpulseDisplacement = new Vector3(0.02f, 0f, 0f);
             motion.ImpulseDuration = 0.2f;
@@ -114,9 +114,9 @@ namespace EnhancedFishtanks.Tests
 
             float surfaceRadius = slosh.SurfaceCentre.z;
             Assert.That(surfaceRadius, Is.LessThan(0.03f).And.GreaterThan(0.012f), "surface not in the shoulder");
-            Assert.AreEqual(SloshMath.CylindricalFrequency(surfaceRadius, slosh.FillDepth), slosh.NaturalFrequencyX, 1e-3f);
+            Assert.AreEqual(CylinderModes.FirstModeFrequency(surfaceRadius, slosh.FillDepth), slosh.NaturalFrequencyX, 1e-3f);
             Assert.That(slosh.NaturalFrequencyX,
-                Is.GreaterThan(SloshMath.CylindricalFrequency(CupRadius, slosh.FillDepth)), "should slosh faster than the body");
+                Is.GreaterThan(CylinderModes.FirstModeFrequency(CupRadius, slosh.FillDepth)), "should slosh faster than the body");
             // Upright: the surface frame is a circle of that radius centred on the axis.
             Assert.AreEqual(surfaceRadius, slosh.SurfaceFrame.z, 1e-5f);
             Assert.AreEqual(surfaceRadius, slosh.SurfaceFrame.w, 1e-5f);

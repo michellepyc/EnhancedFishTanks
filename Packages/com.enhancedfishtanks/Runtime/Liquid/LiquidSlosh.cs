@@ -28,10 +28,10 @@ namespace EnhancedFishtanks.Liquid
     /// effective gravity includes the tank's vertical acceleration, so lifting the tank stiffens the slosh and
     /// dropping it softens it.</item>
     /// <item>Vertical motion also moves the surface directly (a phenomenological vertical response, see
-    /// <see cref="SloshMath.VerticalResponseForcing"/>): the edges climb when the container is lifted and drop when
+    /// <see cref="SloshForcing.VerticalResponse"/>): the edges climb when the container is lifted and drop when
     /// it is lowered, then ring. Pulled down faster than gravity, the liquid lifts off the floor and floats as a
     /// layer between two level planes (volume kept exact); when it lands, the impact splashes into the symmetric
-    /// modes (see <see cref="SloshMath.StepLiftOff"/>).</item>
+    /// modes (see <see cref="LiftOffMath.Step"/>).</item>
     /// <item>Damping per mode is the physical viscous damping (Keulegan's boundary-layer formula plus bulk
     /// dissipation, from the liquid's viscosity and the tank's size), a small residual game-feel term, and a term
     /// growing with slosh amplitude that stands for run-up and wave breaking. Big sloshes die within a swing or
@@ -337,7 +337,7 @@ namespace EnhancedFishtanks.Liquid
 
         /// <summary>
         /// Strength of the vertical response (0 = ideal-fluid theory, where only Faraday resonance reacts to vertical
-        /// motion). See <see cref="SloshMath.VerticalResponseForcing"/>.
+        /// motion). See <see cref="SloshForcing.VerticalResponse"/>.
         /// </summary>
         public float VerticalResponse
         {
@@ -398,15 +398,15 @@ namespace EnhancedFishtanks.Liquid
                 float z = t * radius / _surfaceHalfZ;
                 for (int i = 0; i < ModeCount; i++)
                 {
-                    height += ax[i] * SloshMath.CylinderModeShape(radius, i, x, z) +
-                              az[i] * SloshMath.CylinderModeShape(radius, i, z, x);
+                    height += ax[i] * CylinderModes.Shape(radius, i, x, z) +
+                              az[i] * CylinderModes.Shape(radius, i, z, x);
                 }
 
                 float r = Mathf.Sqrt(x * x + z * z);
                 Vector4 axisymmetric = EvenModeAmplitudes;
                 for (int i = 0; i < EvenModeCount; i++)
                 {
-                    height += axisymmetric[i] * SloshMath.CylinderAxisymmetricShape(radius, i, r);
+                    height += axisymmetric[i] * CylinderModes.AxisymmetricShape(radius, i, r);
                 }
 
                 return height;
@@ -416,15 +416,15 @@ namespace EnhancedFishtanks.Liquid
             float lengthZ = 2f * _surfaceHalfZ;
             for (int i = 0; i < ModeCount; i++)
             {
-                int m = SloshMath.ModeNumber(i);
-                height += ax[i] * SloshMath.ModeShape(lengthX, m, s) + az[i] * SloshMath.ModeShape(lengthZ, m, t);
+                int m = BoxModes.ModeNumber(i);
+                height += ax[i] * BoxModes.Shape(lengthX, m, s) + az[i] * BoxModes.Shape(lengthZ, m, t);
             }
 
             Vector4 even = EvenModeAmplitudes;
             for (int i = 0; i < EvenModeCount; i++)
             {
-                int m = SloshMath.EvenModeNumber(i);
-                height += even[i] * SloshMath.ModeShape(lengthX, m, s) + even[i + 2] * SloshMath.ModeShape(lengthZ, m, t);
+                int m = BoxModes.EvenModeNumber(i);
+                height += even[i] * BoxModes.Shape(lengthX, m, s) + even[i + 2] * BoxModes.Shape(lengthZ, m, t);
             }
 
             return height;
@@ -529,7 +529,7 @@ namespace EnhancedFishtanks.Liquid
             // vertical vibration of several hertz keeps its full strength: it modulates every mode's restoring force
             // (a damped Mathieu equation) and drives Faraday waves near twice a mode's frequency.
             EffectiveGravity = _motion != null
-                ? SloshMath.EffectiveGravity(Vector3.Dot(_motion.RawLinearAcceleration, Vector3.up))
+                ? SloshForcing.EffectiveGravity(Vector3.Dot(_motion.RawLinearAcceleration, Vector3.up))
                 : SloshMath.Gravity;
 
             // Mode sizes from the actual free surface: a box's chords, or a lathe's radius at the surface height.
@@ -665,15 +665,15 @@ namespace EnhancedFishtanks.Liquid
             float viscosity = KinematicViscosity;
             for (int i = 0; i < ModeCount; i++)
             {
-                int m = SloshMath.ModeNumber(i);
-                float k = SloshMath.ModeWavenumber(length, m);
+                int m = BoxModes.ModeNumber(i);
+                float k = BoxModes.Wavenumber(length, m);
                 // ω² = g_eff·k·tanh(kh): the finite-depth dispersion relation.
                 frequency[i] = SloshMath.ModeFrequency(EffectiveGravity, k, FillDepth);
                 // Wall/bottom boundary layer (Keulegan) plus bulk dissipation 2νk²/ω.
                 viscousDamping[i] =
-                    SloshMath.RectangularViscousDamping(viscosity, length, breadth, FillDepth, frequency[i], m) +
-                    SloshMath.BulkViscousDamping(viscosity, k, frequency[i]);
-                forcing[i] = SloshMath.ModeForcingCoefficient(length, m, FillDepth);
+                    SloshDamping.BoxWalls(viscosity, length, breadth, FillDepth, frequency[i], m) +
+                    SloshDamping.Bulk(viscosity, k, frequency[i]);
+                forcing[i] = BoxModes.ForcingCoefficient(length, m, FillDepth);
             }
         }
 
@@ -690,14 +690,14 @@ namespace EnhancedFishtanks.Liquid
             float[] forcing)
         {
             float viscosity = KinematicViscosity;
-            float wallDamping = SloshMath.CylindricalViscousDamping(viscosity, radius, FillDepth);
+            float wallDamping = SloshDamping.CylinderWalls(viscosity, radius, FillDepth);
             for (int i = 0; i < ModeCount; i++)
             {
-                float k = SloshMath.CylinderModeWavenumber(radius, i);
+                float k = CylinderModes.Wavenumber(radius, i);
                 // ω² = g_eff·k·tanh(kh), k = ξₙ/R.
                 frequency[i] = SloshMath.ModeFrequency(EffectiveGravity, k, FillDepth);
-                viscousDamping[i] = wallDamping + SloshMath.BulkViscousDamping(viscosity, k, frequency[i]);
-                forcing[i] = SloshMath.CylinderModeForcingCoefficient(radius, i, FillDepth);
+                viscousDamping[i] = wallDamping + SloshDamping.Bulk(viscosity, k, frequency[i]);
+                forcing[i] = CylinderModes.ForcingCoefficient(radius, i, FillDepth);
             }
         }
 
@@ -710,12 +710,12 @@ namespace EnhancedFishtanks.Liquid
             float viscosity = KinematicViscosity;
             for (int i = 0; i < EvenModeCount; i++)
             {
-                int m = SloshMath.EvenModeNumber(i);
-                float k = SloshMath.ModeWavenumber(length, m);
+                int m = BoxModes.EvenModeNumber(i);
+                float k = BoxModes.Wavenumber(length, m);
                 frequency[i] = SloshMath.ModeFrequency(EffectiveGravity, k, FillDepth);
                 viscousDamping[i] =
-                    SloshMath.RectangularViscousDamping(viscosity, length, breadth, FillDepth, frequency[i], m) +
-                    SloshMath.BulkViscousDamping(viscosity, k, frequency[i]);
+                    SloshDamping.BoxWalls(viscosity, length, breadth, FillDepth, frequency[i], m) +
+                    SloshDamping.Bulk(viscosity, k, frequency[i]);
             }
         }
 
@@ -726,27 +726,27 @@ namespace EnhancedFishtanks.Liquid
         private void UpdateAxisymmetricModeConstants(float radius, float[] frequency, float[] viscousDamping)
         {
             float viscosity = KinematicViscosity;
-            float wallDamping = SloshMath.CylindricalViscousDamping(viscosity, radius, FillDepth);
+            float wallDamping = SloshDamping.CylinderWalls(viscosity, radius, FillDepth);
             for (int i = 0; i < EvenModeCount; i++)
             {
-                float k = SloshMath.CylinderAxisymmetricRoot(i) / Mathf.Max(radius, 1e-4f);
+                float k = CylinderModes.AxisymmetricRoot(i) / Mathf.Max(radius, 1e-4f);
                 frequency[i] = SloshMath.ModeFrequency(EffectiveGravity, k, FillDepth);
-                viscousDamping[i] = wallDamping + SloshMath.BulkViscousDamping(viscosity, k, frequency[i]);
+                viscousDamping[i] = wallDamping + SloshDamping.Bulk(viscosity, k, frequency[i]);
             }
         }
 
         /// <summary>Largest |ψ| of symmetric mode i (1 for box modes; 2.48 and 3.33 for the axisymmetric modes).</summary>
         private float EvenShapeMaximum(int index)
         {
-            return _lathe != null ? SloshMath.CylinderAxisymmetricShapeMaximum(index) : 1f;
+            return _lathe != null ? CylinderModes.AxisymmetricShapeMaximum(index) : 1f;
         }
 
         /// <summary>Wavenumber of symmetric mode i along an axis of the given length.</summary>
         private float EvenWavenumber(float axisLength, int index)
         {
             return _lathe != null
-                ? SloshMath.CylinderAxisymmetricRoot(index) / Mathf.Max(0.5f * axisLength, 1e-4f)
-                : SloshMath.ModeWavenumber(axisLength, SloshMath.EvenModeNumber(index));
+                ? CylinderModes.AxisymmetricRoot(index) / Mathf.Max(0.5f * axisLength, 1e-4f)
+                : BoxModes.Wavenumber(axisLength, BoxModes.EvenModeNumber(index));
         }
 
         /// <summary>The container's inner shape for the solvers (a lathe's radius samples copied, not allocated).</summary>
@@ -774,11 +774,11 @@ namespace EnhancedFishtanks.Liquid
             }
 
             float upward = Vector3.Dot(_motion.LinearVelocityChange, Vector3.up) / deltaTime;
-            float impactSpeed = SloshMath.StepLiftOff(ref _lift, upward, (float)_liquid.MaxGap, deltaTime);
+            float impactSpeed = LiftOffMath.Step(ref _lift, upward, (float)_liquid.MaxGap, deltaTime);
             if (impactSpeed > 0f)
             {
                 Landed?.Invoke(this, impactSpeed);
-                float rate = SloshMath.LandingSplashRate(_landingSplash, impactSpeed);
+                float rate = LiftOffMath.LandingSplashRate(_landingSplash, impactSpeed);
                 if (_lathe != null)
                 {
                     _evenModesX[0].Rate += rate;
@@ -881,23 +881,23 @@ namespace EnhancedFishtanks.Liquid
         /// <summary>Largest |ψ| of mode i (1 for box modes; more for higher cylinder modes).</summary>
         private float ShapeMaximum(int index)
         {
-            return _lathe != null ? SloshMath.CylinderModeShapeMaximum(index) : 1f;
+            return _lathe != null ? CylinderModes.ShapeMaximum(index) : 1f;
         }
 
         /// <summary>Wavenumber of mode i along an axis of the given length.</summary>
         private float Wavenumber(float axisLength, int index)
         {
             return _lathe != null
-                ? SloshMath.CylinderModeWavenumber(0.5f * axisLength, index)
-                : SloshMath.ModeWavenumber(axisLength, SloshMath.ModeNumber(index));
+                ? CylinderModes.Wavenumber(0.5f * axisLength, index)
+                : BoxModes.Wavenumber(axisLength, BoxModes.ModeNumber(index));
         }
 
         /// <summary>Contribution of a unit amplitude of mode i to the mean slope along an axis of the given length.</summary>
         private float MeanSlopeFactor(float axisLength, int index)
         {
             return _lathe != null
-                ? SloshMath.CylinderModeMeanSlopeFactor(0.5f * axisLength, index)
-                : SloshMath.ModeMeanSlopeFactor(axisLength, SloshMath.ModeNumber(index));
+                ? CylinderModes.MeanSlopeFactor(0.5f * axisLength, index)
+                : BoxModes.MeanSlopeFactor(axisLength, BoxModes.ModeNumber(index));
         }
 
         /// <summary>Integrates every mode over one frame from the tank's measured motion.</summary>
@@ -915,10 +915,10 @@ namespace EnhancedFishtanks.Liquid
             // left-handed rotation takes +Y towards −X); about local X it accelerates by +d·α_x along local Z.
             // Rotation about the vertical axis does not drive slosh.
             Vector3 localAngularAcceleration = Quaternion.Inverse(rotation) * (_motion.AngularVelocityChange / deltaTime);
-            drivingX -= SloshMath.RotationCouplingAcceleration(_rotationCoupling, FillDepth, localAngularAcceleration.z);
-            drivingZ += SloshMath.RotationCouplingAcceleration(_rotationCoupling, FillDepth, localAngularAcceleration.x);
+            drivingX -= SloshForcing.RotationCoupling(_rotationCoupling, FillDepth, localAngularAcceleration.z);
+            drivingZ += SloshForcing.RotationCoupling(_rotationCoupling, FillDepth, localAngularAcceleration.x);
 
-            // Upward acceleration, for the imperfection seed (see SloshMath.ImperfectionForcing).
+            // Upward acceleration, for the imperfection seed (see SloshForcing.Imperfection).
             float upward = Vector3.Dot(_motion.RawLinearAcceleration, Vector3.up);
 
             // Exact vertical acceleration for the vertical response. Floating liquid is in free flight and does not
@@ -953,7 +953,7 @@ namespace EnhancedFishtanks.Liquid
                 wallHeight += SloshMath.ModeEnvelope(evenModes[i], evenFrequency[i]);
             }
 
-            float amplitudeDamping = SloshMath.AmplitudeDamping(_amplitudeDamping, wallHeight / Mathf.Max(length, 1e-4f));
+            float amplitudeDamping = SloshDamping.LargeAmplitude(_amplitudeDamping, wallHeight / Mathf.Max(length, 1e-4f));
 
             float firstModeDamping = 0f;
             for (int i = 0; i < ModeCount; i++)
@@ -967,8 +967,8 @@ namespace EnhancedFishtanks.Liquid
 
                 // β̈ + 2ζωβ̇ + ω²β = Qₘ·a (+ the tiny vertical imperfection seed). ω² ∝ g_eff, so vertical shaking
                 // also modulates the restoring force: the parametric (Mathieu) term.
-                float seed = SloshMath.ImperfectionForcing(_verticalImperfection, upwardAcceleration, i + signOffset);
-                SloshMath.StepMode(ref modes[i], frequency[i], damping, forcing[i] * drivingAcceleration + seed,
+                float seed = SloshForcing.Imperfection(_verticalImperfection, upwardAcceleration, i + signOffset);
+                SloshIntegrator.Step(ref modes[i], frequency[i], damping, forcing[i] * drivingAcceleration + seed,
                     deltaTime);
             }
 
@@ -982,14 +982,14 @@ namespace EnhancedFishtanks.Liquid
                         SloshMath.MaximumDampingRatio);
                     // No horizontal forcing for symmetric modes: the vertical response, the seed and the parametric
                     // term drive them.
-                    float seed = SloshMath.ImperfectionForcing(_verticalImperfection, upwardAcceleration,
+                    float seed = SloshForcing.Imperfection(_verticalImperfection, upwardAcceleration,
                         i + 1 + signOffset);
                     float weight = axisShare * (_lathe != null
-                        ? SloshMath.CylinderAxisymmetricResponseWeight(i)
-                        : SloshMath.EvenModeResponseWeight(i));
-                    float response = SloshMath.VerticalResponseForcing(_verticalResponse, weight, 0.5f * length,
+                        ? CylinderModes.AxisymmetricResponseWeight(i)
+                        : BoxModes.EvenModeResponseWeight(i));
+                    float response = SloshForcing.VerticalResponse(_verticalResponse, weight, 0.5f * length,
                         EvenWavenumber(length, i), FillDepth, verticalDriving);
-                    SloshMath.StepMode(ref evenModes[i], evenFrequency[i], damping, seed + response, deltaTime);
+                    SloshIntegrator.Step(ref evenModes[i], evenFrequency[i], damping, seed + response, deltaTime);
                 }
             }
 

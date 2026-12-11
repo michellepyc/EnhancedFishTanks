@@ -14,7 +14,7 @@ namespace EnhancedFishtanks.Tests
         [TestCase(10f, -0.2459358f)]
         public void BesselJ0_MatchesReferenceValues(float x, float expected)
         {
-            Assert.AreEqual(expected, SloshMath.BesselJ0(x), 1e-6f);
+            Assert.AreEqual(expected, CylinderModes.BesselJ0(x), 1e-6f);
         }
 
         [Test]
@@ -23,9 +23,9 @@ namespace EnhancedFishtanks.Tests
             const float radius = 0.04f;
             for (int i = 0; i < SloshMath.EvenModesPerAxis; i++)
             {
-                Assert.AreEqual(1f, SloshMath.CylinderAxisymmetricShape(radius, i, radius), 1e-4f);
-                Assert.AreEqual(SloshMath.CylinderAxisymmetricShapeMaximum(i),
-                    Mathf.Abs(SloshMath.CylinderAxisymmetricShape(radius, i, 0f)), 1e-3f);
+                Assert.AreEqual(1f, CylinderModes.AxisymmetricShape(radius, i, radius), 1e-4f);
+                Assert.AreEqual(CylinderModes.AxisymmetricShapeMaximum(i),
+                    Mathf.Abs(CylinderModes.AxisymmetricShape(radius, i, 0f)), 1e-3f);
 
                 // ∬ψ dA = 2π ∫ψ(r) r dr over the disc must vanish.
                 double integral = 0.0;
@@ -33,7 +33,7 @@ namespace EnhancedFishtanks.Tests
                 for (int s = 0; s < steps; s++)
                 {
                     float r = (s + 0.5f) * radius / steps;
-                    integral += SloshMath.CylinderAxisymmetricShape(radius, i, r) * r * (radius / steps);
+                    integral += CylinderModes.AxisymmetricShape(radius, i, r) * r * (radius / steps);
                 }
 
                 Assert.AreEqual(0.0, integral, 1e-7, $"mode {i}");
@@ -45,14 +45,14 @@ namespace EnhancedFishtanks.Tests
         {
             for (int i = 0; i < SloshMath.EvenModesPerAxis; i++)
             {
-                int m = SloshMath.EvenModeNumber(i);
-                Assert.AreEqual(0f, SloshMath.ModeForcingCoefficient(1f, m, 0.48f));
-                Assert.AreEqual(0f, SloshMath.ModeMeanSlopeFactor(1f, m));
+                int m = BoxModes.EvenModeNumber(i);
+                Assert.AreEqual(0f, BoxModes.ForcingCoefficient(1f, m, 0.48f));
+                Assert.AreEqual(0f, BoxModes.MeanSlopeFactor(1f, m));
                 double integral = 0.0;
                 const int steps = 4000;
                 for (int s = 0; s < steps; s++)
                 {
-                    integral += SloshMath.ModeShape(1f, m, -0.5f + (s + 0.5f) / steps) / steps;
+                    integral += BoxModes.Shape(1f, m, -0.5f + (s + 0.5f) / steps) / steps;
                 }
 
                 Assert.AreEqual(0.0, integral, 1e-6, $"mode {m}");
@@ -62,9 +62,9 @@ namespace EnhancedFishtanks.Tests
         [Test]
         public void ImperfectionSeed_IsZeroForAStillTank_AndAlternatesSign()
         {
-            Assert.AreEqual(0f, SloshMath.ImperfectionForcing(1e-3f, 0f, 0));
-            float a = SloshMath.ImperfectionForcing(1e-3f, 5f, 0);
-            float b = SloshMath.ImperfectionForcing(1e-3f, 5f, 1);
+            Assert.AreEqual(0f, SloshForcing.Imperfection(1e-3f, 0f, 0));
+            float a = SloshForcing.Imperfection(1e-3f, 5f, 0);
+            float b = SloshForcing.Imperfection(1e-3f, 5f, 1);
             Assert.AreEqual(5e-3f, a, 1e-7f);
             Assert.AreEqual(-a, b, 1e-7f);
         }
@@ -79,7 +79,7 @@ namespace EnhancedFishtanks.Tests
             // With ζ = 0.02 the threshold is ε = 0.08: ε = 0.12 must grow, ε = 0.04 must decay, both at about μ.
             const float zeta = 0.02f;
             const float dt = 1f / 240f;
-            float omega0 = SloshMath.RectangularFrequency(1f, 0.48f);
+            float omega0 = BoxModes.FirstModeFrequency(1f, 0.48f);
             var state = new SloshModeState { Amplitude = 1e-3f };
             float t = 0f;
             float envelopeAt10 = 0f;
@@ -87,7 +87,7 @@ namespace EnhancedFishtanks.Tests
             {
                 // ω² ∝ g_eff = g(1 + ε cos 2ω₀t): the same way LiquidSlosh feeds vertical acceleration in.
                 float omega = omega0 * Mathf.Sqrt(1f + relativeAmplitude * Mathf.Cos(2f * omega0 * t));
-                SloshMath.StepMode(ref state, omega, zeta, 0f, dt);
+                SloshIntegrator.Step(ref state, omega, zeta, 0f, dt);
                 t += dt;
                 if (i == 240 * 10)
                 {

@@ -390,7 +390,7 @@ namespace EnhancedFishtanks.Tests
 
             float half = slosh.SurfaceFrame.z;
             Assert.AreEqual(0.5f / Mathf.Cos(20f * Mathf.Deg2Rad), half, 1e-3f);
-            Assert.AreEqual(SloshMath.RectangularFrequency(2f * half, slosh.FillDepth), slosh.NaturalFrequencyX, 1e-3f);
+            Assert.AreEqual(BoxModes.FirstModeFrequency(2f * half, slosh.FillDepth), slosh.NaturalFrequencyX, 1e-3f);
             // Symmetric cut at 50 %: the surface centre stays on the box centre.
             Assert.AreEqual(0f, slosh.SurfaceCentre.x, 1e-4f);
         }

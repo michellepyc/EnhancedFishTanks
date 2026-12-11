@@ -30,8 +30,8 @@ Rigidbody. The package exposes three interfaces that agents such as fish can con
 | `AddLiquid(m³)`, `RemoveLiquid(m³)` | Change the amount; each returns how much actually changed (capped at full and empty) |
 | `Surface`, `Volume`, `Liquid` | The `IWaterSurface`, `ITankVolume` and `LiquidSlosh` behind it, for anything not wrapped here |
 
-The surface follows the actual waves, the walls follow the real shape (box, cup or bottle), and fish also stay above
-water that has lifted off the floor after a hard downward jerk. Example, inside a boids script on the tank root:
+The surface follows the actual waves and the walls follow the real shape (box, cup or bottle). Example, inside a
+boids script on the tank root:
 
 ```csharp
 using EnhancedFishtanks.Tank;
@@ -60,7 +60,7 @@ Sizes are in metres: the default tank is 1.0 × 0.6 × 0.5 m, the bottle 25 cm t
 ## Editing in the Inspector
 
 - **Liquid Slosh** has **Empty / Half / Full** buttons and, in play mode, a live readout: litres held and poured out,
-  the tank's agitation, the peak wave height, the room left for waves, and any lift-off.
+  and the tank's agitation.
 - **Box Tank Volume**, **Lathe Tank Volume** and the container mesh components warn when the baked glass or liquid no
   longer matches the settings (after changing a size, the open faces or a lathe profile) and offer a
   **Bake container meshes** button. A scene object's meshes go to a `Meshes` folder next to the scene; a prefab's
@@ -106,7 +106,7 @@ Each frame runs in this order: whatever moves the tank (`TankDragController` or 
 |---|---|
 | `Runtime/Core` | The interfaces (`TankContracts.cs`, `ContainerOpening.cs`) and pure math, tested in EditMode |
 | `Runtime/Tank` | `TankMotionState`, `BoxTankVolume`, `LatheTankVolume`, `ScriptedTankMotion`, `FishTankWater` |
-| `Runtime/Liquid` | `LiquidSlosh`, `LiquidPour`, `LiquidRenderer`, `LiquidPreset` |
+| `Runtime/Liquid` | `LiquidSlosh` (with `SloshShape`: box or cup/bottle), `LiquidPour`, `LiquidRenderer`, `LiquidPreset` |
 | `Runtime/Containers` | Glass and liquid mesh generation (`BoxContainerMesh`, `LatheContainerMesh`, `LatheProfile`), stale-mesh check |
 | `Runtime/Input` | `TankDragController`, `DesktopInput` (demo controls) |
 | `Runtime/Shaders` | `LiquidSurface`, `LiquidBody` and `Glass` shaders |
@@ -116,12 +116,11 @@ The math in `Runtime/Core`, by topic:
 
 | Class | Topic |
 |---|---|
-| `SloshMath` | Shared constants, mode frequency ω² = g·k·tanh(kh), soft limits |
+| `SloshMath` | Shared constants, mode frequency ω² = g·k·tanh(kh), soft limits, rotation coupling |
 | `BoxModes`, `CylinderModes` | Wave shapes, wavenumbers and forcing for a box and for a cup or bottle (Bessel functions) |
-| `SloshForcing` | Vertical acceleration (effective gravity, Faraday seed, vertical response) and rotation |
 | `SloshDamping` | Wall, bulk and large-amplitude damping |
 | `SloshIntegrator` | Stepping one mode (semi-implicit Euler, sub-stepped) |
-| `LiftOffMath` | Liquid leaving the floor and landing |
+| `SloshAxis` | The modes along one horizontal axis, stepped together |
 | `FillMath`, `LiquidLevel`, `ContainerShape` | The level that keeps the volume in a tilted container |
 | `MotionMath` | Velocity, acceleration and smoothing from Transform poses |
 | `VolumeMath`, `LatheMath` | Distances to a box's or a lathe's walls |

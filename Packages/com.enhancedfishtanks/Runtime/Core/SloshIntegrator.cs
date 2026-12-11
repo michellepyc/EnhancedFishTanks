@@ -17,7 +17,7 @@ namespace EnhancedFishtanks
 
     /// <summary>
     /// Steps one mode, a damped driven oscillator β̈ = F − 2ζωβ̇ − ω²β, with semi-implicit Euler in sub-steps short
-    /// enough to be accurate and frame-rate independent. Details: Documentation~/Physics.md §6.
+    /// enough to be accurate and frame-rate independent. Details: Documentation~/Physics.md §5.
     /// </summary>
     public static class SloshIntegrator
     {

@@ -5,7 +5,7 @@ namespace EnhancedFishtanks
     /// <summary>
     /// The liquid's cosmetic effects: how agitated the tank is (0–1), small ripples on top of the slosh, how much
     /// foam the liquid carries, and the colour of a thin poured stream. Cosmetic only: none of it feeds back into
-    /// the slosh or <see cref="IWaterSurface.SurfacePlane"/>. Background: Documentation~/Physics.md §11.
+    /// the slosh or <see cref="IWaterSurface.SurfacePlane"/>. Background: Documentation~/Physics.md §10.
     /// </summary>
     public static class LiquidEffectsMath
     {

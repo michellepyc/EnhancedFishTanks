@@ -7,7 +7,7 @@ All notable changes to this package are documented in this file.
 - Liquid shaders (`LiquidSurface`, `LiquidBody`) drawing a closed liquid mesh with a ray-traced free surface,
   Beer–Lambert absorption, refraction, reflections and foam; a `Glass` shader.
 - `LiquidSlosh`: volume-preserving fill in tilted containers, linear sloshing modes for boxes and for lathed
-  containers (cups, bottles), viscous damping from `LiquidPreset`, vertical response, Faraday waves and lift-off.
+  containers (cups, bottles) driven by the container's motion, and viscous damping from `LiquidPreset`.
 - `LiquidRenderer` (per-container materials) and `LiquidPreset` assets for describing a liquid (the demo has water,
   oil, honey and soda).
 - `LatheTankVolume`, `LatheProfile` and `LatheContainerMesh` for cups and bottles; open faces on box tanks
@@ -20,9 +20,12 @@ All notable changes to this package are documented in this file.
 - `Documentation~/Physics.md`: the models, sources and approximations behind the code.
 
 ### Changed
-- The slosh math is split by topic into `SloshMath`, `BoxModes`, `CylinderModes`, `SloshForcing`, `SloshDamping`,
-  `SloshIntegrator` and `LiftOffMath`; the shader include into `LiquidContainer`, `LiquidWaves`, `LiquidFoam` and
-  `LiquidOptics` (still included through `LiquidCommon.hlsl`).
+- The slosh math is split by topic into `SloshMath`, `BoxModes`, `CylinderModes`, `SloshDamping`,
+  `SloshIntegrator` and `SloshAxis`; `LiquidSlosh` keeps box-versus-lathe differences in `SloshShape`. The shader
+  include is split into `LiquidContainer`, `LiquidWaves`, `LiquidFoam` and `LiquidOptics` (still included through
+  `LiquidCommon.hlsl`).
+- The slosh is limited to what the demos need: vertical shaking no longer moves the surface (no Faraday waves or
+  vertical response) and liquid no longer lifts off the floor; `LiquidSlosh` drops its debug-only properties.
 
 ## [0.1.0] - 2026-12-04
 ### Added

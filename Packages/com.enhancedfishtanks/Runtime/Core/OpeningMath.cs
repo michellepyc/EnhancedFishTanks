@@ -8,7 +8,7 @@ namespace EnhancedFishtanks
     /// </summary>
     /// <remarks>
     /// Weir flow over an edge, Q = C_d·⅔·w·√(2g)·h^1.5; orifice flow through a submerged opening, Q = C_d·A·√(2gd);
-    /// slowed for viscous liquids. Sources and approximations: Documentation~/Physics.md §10.
+    /// slowed for viscous liquids. Sources and approximations: Documentation~/Physics.md §9.
     /// </remarks>
     public static class OpeningMath
     {

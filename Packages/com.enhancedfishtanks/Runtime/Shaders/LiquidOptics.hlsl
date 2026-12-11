@@ -42,7 +42,7 @@ float SceneDistanceAlongRay(float2 screenUV, float3 rayDirectionWS)
 
 // Beer–Lambert absorption per colour channel over a path of length d: T = exp(−σ·tint·d).
 // rgb: the hue that survives (T over its brightest channel), darkened by _AbsorptionTint.a; a: opacity, mean(1 − T).
-// Thin cola shows red at the edges and a near-black core (Documentation~/Physics.md §12).
+// Thin cola shows red at the edges and a near-black core (Documentation~/Physics.md §11).
 half4 LiquidAbsorption(float thickness)
 {
     float3 transmitted = exp(-_Absorption * _AbsorptionTint.rgb * max(thickness, 0.0));

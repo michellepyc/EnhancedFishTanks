@@ -8,7 +8,7 @@ namespace EnhancedFishtanks
     /// </summary>
     /// <remarks>
     /// In the container's local frame world up is a unit vector u and the liquid fills u·p ≤ L; the level L is found
-    /// by bisection on the exact volume V(L). Double precision inside. Method: Documentation~/Physics.md §8.
+    /// by bisection on the exact volume V(L). Double precision inside. Method: Documentation~/Physics.md §7.
     /// </remarks>
     public static class FillMath
     {

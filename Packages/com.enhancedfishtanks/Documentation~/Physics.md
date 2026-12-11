@@ -22,8 +22,8 @@ quasi-static tilted plane η = −(a/g)·x, because the projections sum to x.
   sum) and fit in one `float4` shader property.
 - **Mean slope.** The least-squares plane through the modal surface has slope ∫x·ψₘ dx / ∫x² dx = −24/(m²π²L) per
   unit amplitude of odd mode m. It tilts the published `SurfacePlane`.
-- **Symmetric modes** (m = 2, 4) integrate to zero over the tank, like all the modes, so the volume never changes.
-  Only vertical shaking drives them (§4).
+- **Every mode** integrates to zero over the tank, so sloshing never changes the volume. The even modes (m = 2, 4)
+  are not simulated: no horizontal push excites them.
 - **Mode sizes follow the actual surface.** `LiquidSlosh` uses the length of the free surface along each slosh axis
   (the chord of a tilted box), not the tank's nominal size.
 
@@ -38,12 +38,10 @@ max|J₁| = 0.58187.
 - **Forcing.** The projection of x onto ψₙ is xₙ = 2R/(ξₙ² − 1), from ∫r²J₁(kr)dr = r²J₂(kr)/k and J₂(ξₙ) = J₁(ξₙ)/ξₙ
   at the roots of J₁′. So Qₙ = −2ξₙ·tanh(kₙh)/(ξₙ² − 1), dimensionless.
 - **Mean slope.** ∬x·ψₙ dA / ∬x² dA = (πR³/ξₙ²)/(πR⁴/4) = 4/(ξₙ²R).
-- **Axisymmetric ("breathing") modes** J₀(λₙr/R), λₙ the zeros of J₁ (3.8317, 7.0156). They meet the wall with zero
-  slope because J₀′ = −J₁ vanishes there, and add no volume because ∫J₀(λr)r dr = R·J₁(λR)/λ = 0.
 - **Lathed containers** (cups, bottles) use the cylinder modes with the radius of the free surface at its current
   height. A tilted lathe's level ellipse is mapped onto a circle of that radius.
 - **Bessel functions** use the rational and asymptotic approximations of Press et al., *Numerical Recipes*
-  (`bessj0`, `bessj1`), absolute error about 1e-8, identical in C# and HLSL.
+  (`bessj1`), absolute error about 1e-8, identical in C# and HLSL.
 
 ## 3. Damping (`SloshDamping`)
 
@@ -62,67 +60,49 @@ max|J₁| = 0.58187.
   ζ = c·η_wall/L, the amplitude-dependent damping used in equivalent mechanical models. c is a tuning parameter.
 - The total is capped at `SloshMath.MaximumDampingRatio` = 2; more makes no visible difference.
 
-## 4. Vertical motion and rotation (`SloshForcing`)
+## 4. Rotation coupling (`SloshMath.RotationCoupling`)
 
-- **Effective gravity.** In the tank's frame the liquid feels g + a_up. Lifting stiffens the slosh, dropping softens
-  it. Since every ω² is proportional to g_eff, shaking up and down modulates the restoring force: each mode obeys a
-  damped Mathieu equation and grows when the shaking is near twice its frequency and strong enough (a/g ≳ 4ζ):
-  Faraday waves (Benjamin & Ursell 1954). g_eff is clamped to [0.2 g, 3 g], away from free fall and violent jolts
-  where a linear model no longer applies (lift-off, §5, takes over below −g).
-- **Imperfection seed.** In an ideal tank, vertical shaking cannot start waves on a flat surface; it only amplifies
-  waves already there. Real tanks always have tiny disturbances (the meniscus, slight misalignment). ε·a_up with
-  ε ≈ 10⁻³ reproduces that seed: a few tenths of a millimetre, invisible on its own, which the parametric term then
-  amplifies only at the right frequency and strength. A still tank receives exactly nothing.
-- **Vertical response** (phenomenological). Linear theory has no direct coupling from vertical motion to the
-  symmetric modes, yet liquid in a hand-held container reacts at once: the meniscus and boundary layer are dragged
-  with the walls, and a hand never moves exactly vertically. F = c·w·ℓ·k·tanh(kh)·a_up holds the mode at
-  β = c·w·ℓ·a_up/g_eff under steady acceleration: a fraction c of the half width ℓ per g, edges up when lifting.
-  The weight w = (2/m)² for a box, (λ₁/λₙ)² for a cylinder, gives shorter modes less.
-- **Rotation coupling** (heuristic). When the tank rotates, its walls at the surface move relative to the liquid's
-  centre. Treating the liquid at half its depth as a point on that lever arm, angular acceleration α adds (h/2)·α of
-  tangential acceleration, scaled by a coupling factor (0 disables it). Not part of the linear theory.
+When the tank rotates, its walls at the surface move relative to the liquid's centre. Treating the liquid at half its
+depth as a point on that lever arm, angular acceleration α adds (h/2)·α of tangential acceleration, scaled by a
+coupling factor (0 disables it). A heuristic, not part of the linear theory.
 
-## 5. Lift-off and landing (`LiftOffMath`)
+Vertical motion is not modelled: lifting or lowering a container leaves the surface level, as in the linear
+ideal-fluid theory, and gravity is the constant g. (Faraday waves, a vertical response and liquid lifting off the
+floor were left out to keep the model small.)
 
-Relative to the container the liquid accelerates by −(g + a_up) along world up. While a_up > −g the floor holds it.
-When the container is pulled down faster than gravity (a quick downward flick, the top of a toss), the liquid floats
-up in free flight and falls back when the container slows. It moves as one slug, stops inelastically against the
-top, and lands without a bounce: the impact goes into the lowest symmetric mode instead (rate −s·v), so the centre
-jumps up and the edges dip, like the jet when a bottle is slammed down. Semi-implicit Euler, like the modes.
-
-## 6. Integration (`SloshIntegrator`)
+## 5. Integration (`SloshIntegrator`)
 
 Each mode is stepped with semi-implicit (symplectic) Euler: the rate first, then the amplitude with the new rate. It
 is stable for ωΔt < 2 and accurate at the ωΔt ≤ 0.1 used here (about 60 steps per period; a cup sloshes at
 ω ≈ 21 rad/s, a box tank's 7th mode at ≈ 14 rad/s). Sub-steps are at most min(1/240 s, 0.1/ω) and are chosen by
 time, not by frame, so the result does not depend on the frame rate.
 
-## 7. How `LiquidSlosh` puts it together
+## 6. How `LiquidSlosh` puts it together
 
-Every frame at execution order −100, after `TankMotionState` has measured the tank at −200:
+`LiquidSlosh` is the conductor. What differs between a box and a cup or bottle lives in a `SloshShape`
+(`BoxSloshShape`, `LatheSloshShape`); the modes along one axis are a `SloshAxis`. Every frame at execution order −100,
+after `TankMotionState` has measured the tank at −200:
 
 1. **Rest level.** The liquid's volume is fixed (set by `FillLevel01` as the fill of the upright container, changed
    only by pouring). For the current tilt the level plane that encloses exactly that volume is solved again when the
-   orientation, fill or shape changed (§8).
-2. **Modes.** The surface is a sum of modes along two horizontal axes: the tank's X projected onto the horizontal
-   plane and the direction at right angles to it. A box uses its odd modes m = 1, 3, 5, 7 (§1); a cup or bottle uses
-   the four antisymmetric cylinder modes with R the radius of its free surface, narrower in a bottle's shoulder (§2).
-   The modes live in the free surface's own frame, sized to its actual width, which grows when the container tilts.
-   Each is a damped oscillator with ω² = g_eff·k·tanh(kh), driven by the tank's exact per-frame change in velocity
-   (no impulse lost, no filter lag). Rotation adds the heuristic coupling of §4.
-3. **Vertical motion.** Effective gravity, the imperfection seed and the vertical response drive the symmetric modes
-   (§4). Pulled down faster than gravity, the liquid lifts off and floats between two level planes with its volume
-   kept exact; landing splashes into the symmetric modes (§5).
-4. **Damping** per mode: the physical viscous damping (§3), a small residual game-feel term for what the formulas
-   omit (surface tension, the contact line), and the amplitude term for run-up and breaking. Big sloshes die within
-   a swing or two, short waves faster than long ones, small sway lingers briefly.
+   orientation, fill or shape changed (§7).
+2. **Free surface.** Two horizontal slosh axes: the tank's X projected onto the horizontal plane and the direction
+   at right angles to it. The shape finds where the container's axis crosses the surface and how far the surface
+   reaches along each axis, which grows when the container tilts.
+3. **Modes.** The shape sets each axis's modes for this frame: a box its odd modes m = 1, 3, 5, 7 over the surface's
+   chords (§1); a cup or bottle the four cylinder modes with R the radius of its free surface, narrower in a bottle's
+   shoulder (§2). Each is a damped oscillator with ω² = g·k·tanh(kh).
+4. **Step.** Each axis is driven by the tank's exact per-frame change in velocity (no impulse lost, no filter lag)
+   plus the rotation coupling of §4. Damping per mode: the physical viscous damping (§3), a small residual
+   game-feel term for what the formulas omit (surface tension, the contact line), and the amplitude term for run-up
+   and breaking. Big sloshes die within a swing or two, short waves faster than long ones, small sway lingers.
 5. **Soft limits** on what is displayed (the simulated state is untouched): the slope bound Σ|βₘ|·max|ψₘ|·kₘ stays
    below tan(max slope), and the rise bound Σ|βₘ|·max|ψₘ| stays below the room to the top and to the floor, so the
    container never cuts the surface off. Every mode integrates to zero, so the shown surface keeps the volume.
 6. **Publish.** `SurfacePlane` is the least-squares mean plane; `SurfaceHeightOffset` gives the actual wavy surface
    (the same one the shaders draw, minus cosmetic ripples). Every tank owns its own state.
 
-## 8. The level in a tilted container (`FillMath`, `LiquidLevel`, `ContainerShape`)
+## 7. The level in a tilted container (`FillMath`, `LiquidLevel`, `ContainerShape`)
 
 In the container's local frame world up becomes a unit vector u, and the liquid fills u·p ≤ L. The volume on that
 side, V(L), rises monotonically from 0 to full as L goes from the container's lowest to its highest point, so the
@@ -140,7 +120,7 @@ level for a given volume is found by bisection.
   distance to a sloping wall such as a bottle's shoulder, with the normal taken as horizontal. Exact for straight
   sides.
 
-## 9. Measuring motion (`MotionMath`, `TankMotionState`)
+## 8. Measuring motion (`MotionMath`, `TankMotionState`)
 
 `TankMotionState` is the single owner of per-frame motion. Whatever moves the tank (drag, scripted shake, animation,
 a parent) runs at −300; at −200 it turns the new pose into velocity, filtered acceleration, angular velocity and an
@@ -153,7 +133,7 @@ agitation envelope, which the liquid (−100) and the fish (0) then share. No Ri
 - **Agitation envelope.** An attack/release peak follower, as in audio compressors: it reacts within a few frames to
   a shake and decays slowly, so values driven by it do not flicker as acceleration swings through zero.
 
-## 10. Pouring (`OpeningMath`, `LiquidPour`)
+## 9. Pouring (`OpeningMath`, `LiquidPour`)
 
 - **Head.** For each opening, h is the height of the sloshing surface (waves included) above the opening's lowest
   edge point, so waves spill over a rim in bursts.
@@ -172,9 +152,9 @@ agitation envelope, which the liquid (−100) and the fish (0) then share. No Ri
   path is traced in 40 ballistic steps of 0.02 s. The first step that passes inwards through another container's
   opening delivers the liquid there at once (what a full container cannot take is lost); a step ending inside a pick
   proxy without passing an opening hit glass; the floor ends the rest. It is drawn as a round jet of diameter
-  2√(Q/(πv)), coloured by §11.
+  2√(Q/(πv)), coloured by §10.
 
-## 11. Cosmetic effects (`LiquidEffectsMath`)
+## 10. Cosmetic effects (`LiquidEffectsMath`)
 
 None of this feeds back into the slosh; the physics only makes the cosmetics behave plausibly.
 
@@ -183,13 +163,12 @@ None of this feeds back into the slosh; the physics only makes the cosmetics beh
   small steepness a·k, so they show as moving glints, sub-millimetre in height. Viscosity damps a wave at 2νk²
   (Lamb 1932, §348); the factor ω/(ω + 2νk²) is about 1 for water, 0.8 for oil and below 0.2 for honey.
 - **Foam:** an amount from 0 to 1. Each liquid keeps its preset's resting foam (a soda's head, water's meniscus);
-  shaking adds more above an agitation threshold, and a landing after lift-off adds a burst that grows with the impact
-  speed. The renderer smooths it with a fast attack and the preset's foam lifetime as release.
+  shaking adds more above an agitation threshold. The renderer smooths it with a fast attack and the preset's foam lifetime as release.
 - **Stream colour:** opacity is the mean over the channels of 1 − exp(−σ_c·d), at least 0.3; each channel darkens by
   its transmittance (as the body shader does), and the clearer the layer, the more it shows the white of reflected
   light, by the square of its clearness. Water gives a pale glint, cola dark brown.
 
-## 12. Rendering (`LiquidRenderer`, shaders)
+## 11. Rendering (`LiquidRenderer`, shaders)
 
 The liquid is one closed, container-shaped mesh drawn twice. **LiquidSurface** (back faces, queue Transparent−2)
 intersects each view ray with the surface plane, refines the hit onto the wavy surface with a few Newton-like steps,
@@ -216,8 +195,6 @@ classic artifact of the plain back-face trick); it writes that depth so opaque o
 - Abramowitz, M. & Stegun, I. (1964). *Handbook of Mathematical Functions*.
 - Bäuerlein, B. & Avila, K. (2021). Phase lag predicts nonlinear response maxima in liquid-sloshing experiments.
   *Journal of Fluid Mechanics* 925.
-- Benjamin, T. B. & Ursell, F. (1954). The stability of the plane free surface of a liquid in vertical periodic
-  motion. *Proc. R. Soc. A* 225.
 - Dodge, F. T. (2000). *The New "Dynamic Behavior of Liquids in Moving Containers"*. Southwest Research Institute.
 - Faltinsen, O. M. & Timokha, A. N. (2009). *Sloshing*. Cambridge University Press.
 - Henderson, F. M. (1966). *Open Channel Flow*. Macmillan.

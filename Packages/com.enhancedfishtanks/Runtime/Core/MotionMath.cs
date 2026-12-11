@@ -4,7 +4,7 @@ namespace EnhancedFishtanks
 {
     /// <summary>
     /// Turning a sequence of Transform poses into smooth motion signals (used by <c>TankMotionState</c>).
-    /// Background: Documentation~/Physics.md §9.
+    /// Background: Documentation~/Physics.md §8.
     /// </summary>
     public static class MotionMath
     {

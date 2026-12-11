@@ -15,7 +15,7 @@ namespace EnhancedFishtanks.Liquid
     /// above the edge. The stream's path is traced under gravity: passing in through another container's opening
     /// fills it (<see cref="LiquidSlosh.AddLiquid"/>), ending inside its pick proxy means it hit glass, and the floor
     /// ends the rest. Receivers are found through trigger proxies on the
-    /// <see cref="TankDragController.PickLayerName"/> layer. Details: Documentation~/Physics.md §10.
+    /// <see cref="TankDragController.PickLayerName"/> layer. Details: Documentation~/Physics.md §9.
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(LiquidSlosh))]

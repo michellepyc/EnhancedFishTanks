@@ -6,7 +6,7 @@ namespace EnhancedFishtanks.Demo
 {
     /// <summary>
     /// On-screen readout of one tank: acceleration magnitude, agitation and angular speed, plus (when a
-    /// <see cref="LiquidSlosh"/> is assigned) the slosh natural frequencies and surface slopes, with a one-line
+    /// <see cref="LiquidSlosh"/> is assigned) the tilt of the liquid's mean surface, with a one-line
     /// reminder of the mouse and keyboard controls along the bottom of the screen. Press H to show or hide it.
     /// </summary>
     /// <remarks>
@@ -27,10 +27,7 @@ namespace EnhancedFishtanks.Demo
         private const string AccelerationLabel = "|a|  (m/s²)";
         private const string AgitationLabel = "Agitation";
         private const string AngularSpeedLabel = "|ω|  (rad/s)";
-        private const string FrequencyXLabel = "ω₀ x  (rad/s)";
-        private const string FrequencyZLabel = "ω₀ z  (rad/s)";
-        private const string SlopeXLabel = "slope s_x";
-        private const string SlopeZLabel = "slope s_z";
+        private const string TiltLabel = "Surface tilt (°)";
         private const string ControlsHint =
             "Left-drag: move   Right-drag: tilt   Click + arrow keys: tilt and hold   R: reset";
 
@@ -106,7 +103,7 @@ namespace EnhancedFishtanks.Demo
             const float rowHeight = 20f;
             const float labelWidth = 120f;
             float rowWidth = width - 16f;
-            int rows = _slosh != null ? 8 : 4;
+            int rows = _slosh != null ? 5 : 4;
             float x = _screenPosition.x;
             float y = _screenPosition.y;
 
@@ -127,10 +124,8 @@ namespace EnhancedFishtanks.Demo
 
             if (_slosh != null)
             {
-                DrawRow(x, y += rowHeight, labelWidth, rowWidth, rowHeight, FrequencyXLabel, _slosh.NaturalFrequencyX);
-                DrawRow(x, y += rowHeight, labelWidth, rowWidth, rowHeight, FrequencyZLabel, _slosh.NaturalFrequencyZ);
-                DrawRow(x, y += rowHeight, labelWidth, rowWidth, rowHeight, SlopeXLabel, _slosh.SlopeX);
-                DrawRow(x, y += rowHeight, labelWidth, rowWidth, rowHeight, SlopeZLabel, _slosh.SlopeZ);
+                DrawRow(x, y += rowHeight, labelWidth, rowWidth, rowHeight, TiltLabel,
+                    Vector3.Angle(Vector3.up, _slosh.SurfaceNormal));
             }
         }
 

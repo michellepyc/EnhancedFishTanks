@@ -7,7 +7,7 @@ namespace EnhancedFishtanks.Editor
 {
     /// <summary>
     /// Inspector for <see cref="LiquidSlosh"/>: the default fields, Empty / Half / Full buttons, and in play mode a
-    /// live readout of the liquid (amount, what has poured out, wave height, lift-off) and of the tank's agitation,
+    /// live readout of the liquid (amount, what has poured out) and of the tank's agitation,
     /// for tuning things that react to the tank without writing debug code.
     /// </summary>
     [CustomEditor(typeof(LiquidSlosh))]
@@ -79,9 +79,6 @@ namespace EnhancedFishtanks.Editor
                 {
                     EditorGUILayout.LabelField("Agitation", motion.Agitation.ToString("F3"));
                 }
-
-                EditorGUILayout.LabelField("Wave height (peak)", $"{slosh.PeakSurfaceRise * 1000f:F1} mm");
-                EditorGUILayout.LabelField("Room for waves", $"{slosh.Headroom * 1000f:F1} mm");
             }
         }
     }

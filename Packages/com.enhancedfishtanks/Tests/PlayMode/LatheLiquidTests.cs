@@ -31,6 +31,7 @@ namespace EnhancedFishtanks.Tests
             }
 
             _created.Clear();
+            Time.captureDeltaTime = 0f;
         }
 
         [UnityTest]
@@ -38,9 +39,6 @@ namespace EnhancedFishtanks.Tests
         {
             (LiquidSlosh slosh, ScriptedTankMotion motion) = CreateCup(Vector3.zero, 0.7f);
             yield return null;
-
-            // ω² = g·k·tanh(kh), k = 1.8412/R, h = 70 % of 10 cm.
-            Assert.AreEqual(CylinderModes.FirstModeFrequency(CupRadius, 0.07f), slosh.NaturalFrequencyX, 0.01f);
 
             motion.ImpulseDisplacement = new Vector3(0.02f, 0f, 0f);
             motion.ImpulseDuration = 0.2f;
@@ -50,10 +48,17 @@ namespace EnhancedFishtanks.Tests
             while (Time.time - start < 0.6f)
             {
                 yield return null;
-                peak = Mathf.Max(peak, Mathf.Abs(slosh.SlopeX));
+                peak = Mathf.Max(peak, Mathf.Abs(SloshProbe.SlopeX(slosh)));
             }
 
             Assert.That(peak, Is.GreaterThan(0.05f), "the cup's surface did not tilt");
+
+            // Then it swings freely at ω² = g·k·tanh(kh), k = 1.8412/R, h = 70 % of 10 cm (light damping shifts it
+            // by well under 1 %).
+            var measured = new float[1];
+            yield return SloshProbe.MeasureFrequency(slosh, 1.5f, measured);
+            Assert.AreEqual(CylinderModes.FirstModeFrequency(CupRadius, 0.07f), measured[0],
+                0.02f * measured[0]);
         }
 
         [UnityTest]
@@ -72,7 +77,7 @@ namespace EnhancedFishtanks.Tests
                 Assert.IsTrue(MotionMath.IsFinite(slosh.SurfaceNormal) && MotionMath.IsFinite(slosh.ModeAmplitudesX) &&
                               MotionMath.IsFinite(slosh.ModeAmplitudesZ), "NaN surface");
                 // 70 % of 10 cm: 3 cm to the rim.
-                Assert.That(slosh.PeakSurfaceRise, Is.LessThanOrEqualTo(0.03f + 1e-5f));
+                Assert.That(SloshProbe.PeakRise(slosh), Is.LessThanOrEqualTo(0.03f + 1e-5f));
                 Assert.That(Vector3.Angle(Vector3.up, slosh.SurfaceNormal), Is.LessThan(20f));
             }
         }
@@ -109,18 +114,34 @@ namespace EnhancedFishtanks.Tests
         public IEnumerator BottleFilledIntoItsShoulder_SloshesWithTheNarrowerSurface()
         {
             // 80 % of 25 cm puts the surface in the shoulder (body radius 4 cm narrows towards the 1.2 cm neck).
-            (LiquidSlosh slosh, _) = CreateLathe(Vector3.zero, 0.8f, BottleRadii(), BottleHeight);
+            (LiquidSlosh slosh, ScriptedTankMotion motion) =
+                CreateLathe(Vector3.zero, 0.8f, BottleRadii(), BottleHeight);
             yield return null;
 
             float surfaceRadius = slosh.SurfaceCentre.z;
+            float depth = slosh.SurfacePoint.y - slosh.BottomPoint.y;
             Assert.That(surfaceRadius, Is.LessThan(0.03f).And.GreaterThan(0.012f), "surface not in the shoulder");
-            Assert.AreEqual(CylinderModes.FirstModeFrequency(surfaceRadius, slosh.FillDepth), slosh.NaturalFrequencyX, 1e-3f);
-            Assert.That(slosh.NaturalFrequencyX,
-                Is.GreaterThan(CylinderModes.FirstModeFrequency(CupRadius, slosh.FillDepth)), "should slosh faster than the body");
             // Upright: the surface frame is a circle of that radius centred on the axis.
             Assert.AreEqual(surfaceRadius, slosh.SurfaceFrame.z, 1e-5f);
             Assert.AreEqual(surfaceRadius, slosh.SurfaceFrame.w, 1e-5f);
             Assert.AreEqual(0f, slosh.SurfaceCentre.x, 1e-5f);
+
+            // A small jerk, then the free swing: at the narrow surface's frequency, faster than the body's.
+            motion.ImpulseDisplacement = new Vector3(0.005f, 0f, 0f);
+            motion.ImpulseDuration = 0.1f;
+            motion.Play();
+            Time.captureDeltaTime = 1f / 240f;
+            float jerkEnd = Time.time + 0.2f;
+            while (Time.time < jerkEnd)
+            {
+                yield return null;
+            }
+
+            var measured = new float[1];
+            yield return SloshProbe.MeasureFrequency(slosh, 1.5f, measured);
+            Assert.AreEqual(CylinderModes.FirstModeFrequency(surfaceRadius, depth), measured[0], 0.02f * measured[0]);
+            Assert.That(measured[0], Is.GreaterThan(CylinderModes.FirstModeFrequency(CupRadius, depth)),
+                "should slosh faster than the body");
         }
 
         private (LiquidSlosh, ScriptedTankMotion) CreateCup(Vector3 position, float fill)

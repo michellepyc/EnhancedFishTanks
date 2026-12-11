@@ -81,6 +81,7 @@ namespace EnhancedFishtanks.Liquid
         // Where the liquid is this frame: its lowest point and its rest surface.
         private double _bottomLevel;
         private double _surfaceLevel;
+        private float _depth;
 
         // The free surface's own frame this frame (see UpdateSurfaceFrame): horizontal slosh axes, half-widths along
         // them, the chords' centre, where the container axis crosses the surface, and a lathe's surface radius.
@@ -132,24 +133,6 @@ namespace EnhancedFishtanks.Liquid
             set => _kinematicViscosity = ClampViscosity(value);
         }
 
-        /// <summary>Natural frequency of the first mode along the tank's X axis this frame (rad/s).</summary>
-        public float NaturalFrequencyX => _frequencyX[0];
-
-        /// <summary>Natural frequency of the first mode along the tank's Z axis this frame (rad/s).</summary>
-        public float NaturalFrequencyZ => _frequencyZ[0];
-
-        /// <summary>Physical viscous damping ratio of the first X mode this frame (boundary layer + bulk).</summary>
-        public float ViscousDampingRatioX => _viscousDampingX[0];
-
-        /// <summary>Physical viscous damping ratio of the first Z mode this frame (boundary layer + bulk).</summary>
-        public float ViscousDampingRatioZ => _viscousDampingZ[0];
-
-        /// <summary>Total damping ratio of the first X mode this frame (viscous + residual + amplitude-dependent).</summary>
-        public float DampingRatioX { get; private set; }
-
-        /// <summary>Total damping ratio of the first Z mode this frame (viscous + residual + amplitude-dependent).</summary>
-        public float DampingRatioZ { get; private set; }
-
         /// <summary>
         /// Displayed amplitudes (m) of the four X modes (box: m = 1, 3, 5, 7; lathe: cylinder modes n = 1..4), after
         /// the soft limits. Read by the renderer.
@@ -158,24 +141,6 @@ namespace EnhancedFishtanks.Liquid
 
         /// <summary>Displayed amplitudes (m) of the four Z modes, after the soft limits.</summary>
         public Vector4 ModeAmplitudesZ { get; private set; }
-
-        /// <summary>Mean (best-fit) surface slope along the tank's X axis (dimensionless).</summary>
-        public float SlopeX { get; private set; }
-
-        /// <summary>Mean (best-fit) surface slope along the tank's Z axis (dimensionless).</summary>
-        public float SlopeZ { get; private set; }
-
-        /// <summary>
-        /// Upper bound on how far the displayed surface rises above (or sinks below) the rest level anywhere in
-        /// the container (m): Σ|βₘ|·max|ψₘ|. Kept below the headroom to the top and floor.
-        /// </summary>
-        public float PeakSurfaceRise { get; private set; }
-
-        /// <summary>
-        /// Room the surface has this frame (m): the smaller of the gap up to the container's highest point and down to
-        /// its lowest point, measured from the rest level.
-        /// </summary>
-        public float Headroom { get; private set; }
 
         /// <summary>
         /// Volume of liquid in the container (m³): the inner volume below the fill height of the upright container.
@@ -229,16 +194,6 @@ namespace EnhancedFishtanks.Liquid
             return _volume == null ? 0f : (float)_liquid.LiquidAbove(worldHeight - ContainerTransform.position.y);
         }
 
-        /// <summary>
-        /// Volume (m³) of the liquid as placed this frame, recomputed from the solved levels: the container's volume
-        /// between its lowest point and the rest surface. Equals <see cref="LiquidVolume"/> up to the solver's
-        /// precision (a check for tests and tools; not per-frame).
-        /// </summary>
-        public double PlacedLiquidVolume()
-        {
-            return _volume == null ? 0.0 : _liquid.VolumeBelow(_surfaceLevel) - _liquid.VolumeBelow(_bottomLevel);
-        }
-
         /// <summary>The liquid's lowest point (world space): the container's lowest point for this pose.</summary>
         public Vector3 BottomPoint { get; private set; }
 
@@ -253,9 +208,6 @@ namespace EnhancedFishtanks.Liquid
         /// 0). Mode shapes are measured from this point.
         /// </summary>
         public Vector4 SurfaceCentre => new Vector4(_surfaceCentre.x, _surfaceCentre.z, _surfaceRadius, 0f);
-
-        /// <summary>Liquid depth used by the slosh model this frame (m): from the lowest point to the rest surface.</summary>
-        public float FillDepth { get; private set; }
 
         /// <inheritdoc />
         public event Action<IWaterSurface> SurfaceUpdated;
@@ -389,7 +341,7 @@ namespace EnhancedFishtanks.Liquid
             _liquid.Update(rotation, CurrentShape());
             _bottomLevel = _liquid.LevelMin;
             _surfaceLevel = _liquid.RestLevel;
-            FillDepth = (float)(_surfaceLevel - _bottomLevel);
+            _depth = (float)(_surfaceLevel - _bottomLevel);
 
             // Tank X projected onto the horizontal plane, and the horizontal direction at right angles to it: the two
             // directions the surface sloshes along. Then the surface's own frame and size along them.
@@ -436,7 +388,6 @@ namespace EnhancedFishtanks.Liquid
             }
 
             float headroom = (float)Math.Min(_liquid.LevelMax - _surfaceLevel, _surfaceLevel - _bottomLevel);
-            Headroom = headroom;
             float scale = Mathf.Min(
                 SloshMath.SoftLimitScale(riseX + riseZ, Mathf.Max(headroom, 1e-4f)),
                 SloshMath.SoftLimitScale(steepness, Mathf.Tan(_maxSlopeDegrees * Mathf.Deg2Rad)));
@@ -490,9 +441,6 @@ namespace EnhancedFishtanks.Liquid
 
             ModeAmplitudesX = amplitudesX;
             ModeAmplitudesZ = amplitudesZ;
-            PeakSurfaceRise = scale * (riseX + riseZ);
-            SlopeX = slopeX;
-            SlopeZ = slopeZ;
             SurfacePoint = point;
             BottomPoint = bottomPoint;
             SurfacePlane = new Plane(normal, SurfacePoint);
@@ -513,12 +461,12 @@ namespace EnhancedFishtanks.Liquid
                 int m = BoxModes.ModeNumber(i);
                 float k = BoxModes.Wavenumber(length, m);
                 // ω² = g·k·tanh(kh): the finite-depth dispersion relation.
-                frequency[i] = SloshMath.ModeFrequency(SloshMath.Gravity, k, FillDepth);
+                frequency[i] = SloshMath.ModeFrequency(SloshMath.Gravity, k, _depth);
                 // Wall/bottom boundary layer (Keulegan) plus bulk dissipation 2νk²/ω.
                 viscousDamping[i] =
-                    SloshDamping.BoxWalls(viscosity, length, breadth, FillDepth, frequency[i], m) +
+                    SloshDamping.BoxWalls(viscosity, length, breadth, _depth, frequency[i], m) +
                     SloshDamping.Bulk(viscosity, k, frequency[i]);
-                forcing[i] = BoxModes.ForcingCoefficient(length, m, FillDepth);
+                forcing[i] = BoxModes.ForcingCoefficient(length, m, _depth);
             }
         }
 
@@ -530,14 +478,14 @@ namespace EnhancedFishtanks.Liquid
             float[] forcing)
         {
             float viscosity = KinematicViscosity;
-            float wallDamping = SloshDamping.CylinderWalls(viscosity, radius, FillDepth);
+            float wallDamping = SloshDamping.CylinderWalls(viscosity, radius, _depth);
             for (int i = 0; i < ModeCount; i++)
             {
                 float k = CylinderModes.Wavenumber(radius, i);
                 // ω² = g·k·tanh(kh), k = ξₙ/R.
-                frequency[i] = SloshMath.ModeFrequency(SloshMath.Gravity, k, FillDepth);
+                frequency[i] = SloshMath.ModeFrequency(SloshMath.Gravity, k, _depth);
                 viscousDamping[i] = wallDamping + SloshDamping.Bulk(viscosity, k, frequency[i]);
-                forcing[i] = CylinderModes.ForcingCoefficient(radius, i, FillDepth);
+                forcing[i] = CylinderModes.ForcingCoefficient(radius, i, _depth);
             }
         }
 
@@ -663,17 +611,17 @@ namespace EnhancedFishtanks.Liquid
             // left-handed rotation takes +Y towards −X); about local X it accelerates by +d·α_x along local Z.
             // Rotation about the vertical axis does not drive slosh.
             Vector3 localAngularAcceleration = Quaternion.Inverse(rotation) * (_motion.AngularVelocityChange / deltaTime);
-            drivingX -= SloshMath.RotationCoupling(_rotationCoupling, FillDepth, localAngularAcceleration.z);
-            drivingZ += SloshMath.RotationCoupling(_rotationCoupling, FillDepth, localAngularAcceleration.x);
+            drivingX -= SloshMath.RotationCoupling(_rotationCoupling, _depth, localAngularAcceleration.z);
+            drivingZ += SloshMath.RotationCoupling(_rotationCoupling, _depth, localAngularAcceleration.x);
 
-            DampingRatioX = AdvanceAxis(_modesX, _frequencyX, _viscousDampingX, _forcingX, lengthX, drivingX, deltaTime);
-            DampingRatioZ = AdvanceAxis(_modesZ, _frequencyZ, _viscousDampingZ, _forcingZ, lengthZ, drivingZ, deltaTime);
+            AdvanceAxis(_modesX, _frequencyX, _viscousDampingX, _forcingX, lengthX, drivingX, deltaTime);
+            AdvanceAxis(_modesZ, _frequencyZ, _viscousDampingZ, _forcingZ, lengthZ, drivingZ, deltaTime);
         }
 
         /// <summary>
-        /// Advances all modes along one axis. Returns the total damping ratio used for the first mode.
+        /// Advances all modes along one axis.
         /// </summary>
-        private float AdvanceAxis(SloshModeState[] modes, float[] frequency, float[] viscousDamping, float[] forcing,
+        private void AdvanceAxis(SloshModeState[] modes, float[] frequency, float[] viscousDamping, float[] forcing,
             float length, float drivingAcceleration, float deltaTime)
         {
             // Amplitude-dependent damping from the wave height at the wall relative to the tank length. The wall
@@ -686,21 +634,14 @@ namespace EnhancedFishtanks.Liquid
 
             float amplitudeDamping = SloshDamping.LargeAmplitude(_amplitudeDamping, wallHeight / Mathf.Max(length, 1e-4f));
 
-            float firstModeDamping = 0f;
             for (int i = 0; i < ModeCount; i++)
             {
                 float damping = Mathf.Clamp(viscousDamping[i] + _residualDampingRatio + amplitudeDamping, 0f,
                     SloshMath.MaximumDampingRatio);
-                if (i == 0)
-                {
-                    firstModeDamping = damping;
-                }
 
                 // β̈ + 2ζωβ̇ + ω²β = Qₘ·a.
                 SloshIntegrator.Step(ref modes[i], frequency[i], damping, forcing[i] * drivingAcceleration, deltaTime);
             }
-
-            return firstModeDamping;
         }
 
         /// <summary>

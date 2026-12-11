@@ -43,7 +43,7 @@ namespace EnhancedFishtanks.Tests
             while (Time.time - start < 0.5f)
             {
                 yield return null;
-                peak = Mathf.Max(peak, Mathf.Abs(slosh.SlopeX));
+                peak = Mathf.Max(peak, Mathf.Abs(SloshProbe.SlopeX(slosh)));
             }
 
             Assert.That(peak, Is.GreaterThan(0.05f), "impulse did not tilt the surface");
@@ -54,7 +54,7 @@ namespace EnhancedFishtanks.Tests
                 yield return null;
             }
 
-            Assert.That(Mathf.Abs(slosh.SlopeX), Is.LessThan(0.005f), "surface did not settle");
+            Assert.That(Mathf.Abs(SloshProbe.SlopeX(slosh)), Is.LessThan(0.005f), "surface did not settle");
             Assert.That(Vector3.Angle(Vector3.up, slosh.SurfaceNormal), Is.LessThan(0.3f));
         }
 
@@ -74,12 +74,11 @@ namespace EnhancedFishtanks.Tests
                 yield return null;
                 Vector3 normal = slosh.SurfaceNormal;
                 Assert.IsTrue(MotionMath.IsFinite(normal) && MotionMath.IsFinite(slosh.SurfacePoint), "NaN surface");
-                Assert.IsTrue(float.IsFinite(slosh.SlopeX) && float.IsFinite(slosh.SlopeZ), "NaN slope");
                 // The soft clamp keeps the tilt below the 20° default limit.
                 Assert.That(Vector3.Angle(Vector3.up, normal), Is.LessThan(20f));
                 // And the surface never leaves the default 1.0 × 0.6 × 0.5 m tank: at 80 % fill it may rise at most
                 // 0.12 m (to the top) above the rest level anywhere.
-                Assert.That(slosh.PeakSurfaceRise, Is.LessThanOrEqualTo(0.12f + 1e-5f));
+                Assert.That(SloshProbe.PeakRise(slosh), Is.LessThanOrEqualTo(0.12f + 1e-5f));
             }
         }
 
@@ -102,10 +101,10 @@ namespace EnhancedFishtanks.Tests
             while (Time.time - start < 2f)
             {
                 yield return null;
-                largestShakenSlope = Mathf.Max(largestShakenSlope, Mathf.Abs(shaken.SlopeX));
+                largestShakenSlope = Mathf.Max(largestShakenSlope, Mathf.Abs(SloshProbe.SlopeX(shaken)));
                 // Exactly, not approximately: any leak of state between tanks would show up here.
-                Assert.AreEqual(0f, still.SlopeX);
-                Assert.AreEqual(0f, still.SlopeZ);
+                Assert.AreEqual(0f, SloshProbe.SlopeX(still));
+                Assert.AreEqual(0f, SloshProbe.SlopeZ(still));
                 Assert.AreEqual(Vector3.up, still.SurfaceNormal);
             }
 
@@ -126,8 +125,6 @@ namespace EnhancedFishtanks.Tests
             waterMotion.Play();
             oilMotion.Play();
 
-            Assert.That(oil.ViscousDampingRatioX, Is.GreaterThan(5f * water.ViscousDampingRatioX));
-
             // Identical impulses; compare the largest slope in the window 1.5–2.5 s after the start.
             float waterLate = 0f;
             float oilLate = 0f;
@@ -137,8 +134,8 @@ namespace EnhancedFishtanks.Tests
                 yield return null;
                 if (Time.time - start > 1.5f)
                 {
-                    waterLate = Mathf.Max(waterLate, Mathf.Abs(water.SlopeX));
-                    oilLate = Mathf.Max(oilLate, Mathf.Abs(oil.SlopeX));
+                    waterLate = Mathf.Max(waterLate, Mathf.Abs(SloshProbe.SlopeX(water)));
+                    oilLate = Mathf.Max(oilLate, Mathf.Abs(SloshProbe.SlopeX(oil)));
                 }
             }
 
@@ -200,7 +197,6 @@ namespace EnhancedFishtanks.Tests
 
             float half = slosh.SurfaceFrame.z;
             Assert.AreEqual(0.5f / Mathf.Cos(20f * Mathf.Deg2Rad), half, 1e-3f);
-            Assert.AreEqual(BoxModes.FirstModeFrequency(2f * half, slosh.FillDepth), slosh.NaturalFrequencyX, 1e-3f);
             // Symmetric cut at 50 %: the surface centre stays on the box centre.
             Assert.AreEqual(0f, slosh.SurfaceCentre.x, 1e-4f);
         }
@@ -225,7 +221,7 @@ namespace EnhancedFishtanks.Tests
                 yield return null;
 
                 Assert.AreEqual(volume, slosh.LiquidVolume, 1e-6f, $"stored volume changed at {roll}°");
-                Assert.AreEqual(volume, slosh.PlacedLiquidVolume(), 1e-6 * volume, $"volume not kept at {roll}°");
+                Assert.AreEqual(volume, PlacedVolume(slosh), 1e-6 * volume, $"volume not kept at {roll}°");
             }
         }
 
@@ -243,10 +239,23 @@ namespace EnhancedFishtanks.Tests
                 yield return null;
             }
 
-            Assert.That(Mathf.Abs(slosh.SlopeX), Is.GreaterThan(0f));
+            Assert.That(Mathf.Abs(SloshProbe.SlopeX(slosh)), Is.GreaterThan(0f));
             slosh.GetComponent<TankMotionState>().ResetMotion();
-            Assert.AreEqual(0f, slosh.SlopeX);
+            Assert.AreEqual(0f, SloshProbe.SlopeX(slosh));
             Assert.AreEqual(Vector3.up, slosh.SurfaceNormal);
+        }
+
+        /// <summary>
+        /// The box's volume between the liquid's lowest point and its rest surface, from the published points: it
+        /// equals the liquid volume when the level was solved correctly.
+        /// </summary>
+        private static double PlacedVolume(LiquidSlosh slosh)
+        {
+            Transform tank = slosh.transform;
+            ContainerShape shape = ContainerShape.Box(slosh.GetComponent<BoxTankVolume>().HalfExtents);
+            Vector3 upLocal = Quaternion.Inverse(tank.rotation) * Vector3.up;
+            return shape.VolumeBelow(upLocal, slosh.SurfacePoint.y - tank.position.y) -
+                   shape.VolumeBelow(upLocal, slosh.BottomPoint.y - tank.position.y);
         }
 
         private (LiquidSlosh, ScriptedTankMotion) CreateTank(Vector3 position, float viscosity,

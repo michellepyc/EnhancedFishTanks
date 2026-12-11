@@ -7,16 +7,8 @@ namespace EnhancedFishtanks.Tank
     /// physics colliders.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// The box is centred on this transform and aligned with its axes. Its size comes only from
-    /// <see cref="InnerSize"/>; transform scale is ignored, so the tank root must keep a uniform scale of 1 (a
-    /// warning is logged once otherwise). That keeps distances in metres and makes the same numbers drive the
-    /// liquid shader, the slosh frequency and agent containment.
-    /// </para>
-    /// <para>
-    /// Queries convert a world point into local space with the tank's position and rotation, evaluate the pure
-    /// functions in <see cref="VolumeMath"/>, and rotate the results back to world space.
-    /// </para>
+    /// Centred on this transform. The size comes only from <see cref="InnerSize"/>: scale is ignored, so keep the
+    /// tank root at scale 1 (a warning is logged once otherwise).
     /// </remarks>
     [DisallowMultipleComponent]
     public sealed class BoxTankVolume : MonoBehaviour, ITankVolume, ITankOpenings

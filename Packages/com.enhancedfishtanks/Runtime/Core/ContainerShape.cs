@@ -7,9 +7,8 @@ namespace EnhancedFishtanks
     /// shape (radius samples up an axis from 0 to its height). Pure data plus thin wrappers over <see cref="FillMath"/>.
     /// </summary>
     /// <remarks>
-    /// Levels are measured along a unit direction u in the container's local space (world up seen from the
-    /// container): the region u·p ≤ level. <see cref="Key"/> changes whenever the shape does, so callers can cache
-    /// solves; a lathe's key uses its height and widest radius, enough to notice a profile edit.
+    /// <see cref="Key"/> changes whenever the shape does (a lathe's uses its height and widest radius), so callers
+    /// can cache solves.
     /// </remarks>
     public readonly struct ContainerShape
     {

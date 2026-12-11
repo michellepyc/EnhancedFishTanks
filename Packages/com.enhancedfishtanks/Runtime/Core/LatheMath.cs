@@ -7,10 +7,8 @@ namespace EnhancedFishtanks
     /// space: origin at the centre of the inner floor, axis along +Y, liquid height y ∈ [0, H].
     /// </summary>
     /// <remarks>
-    /// The inner shape is a profile of equally spaced radius samples from the floor (y = 0) to the top (y = H),
-    /// linearly interpolated, revolved about Y. Tank components convert world positions into this frame, call
-    /// these functions and convert back; keeping the geometry here, free of <c>UnityEngine.Object</c> dependencies,
-    /// lets EditMode tests check it directly.
+    /// The inner shape is equally spaced radius samples from the floor to the top, linearly interpolated and revolved
+    /// about Y.
     /// </remarks>
     public static class LatheMath
     {
@@ -69,17 +67,9 @@ namespace EnhancedFishtanks
         /// Signed distance from a local point to the inner walls: positive inside, negative outside (m).
         /// </summary>
         /// <remarks>
-        /// <para>
-        /// Inside, the distance is the smallest of the radial gap R(y) − r (to the side wall), y (to the floor) and
-        /// H − y (to the top), with the matching inward normal: radially towards the axis, up, or down. Outside, the
-        /// per-term overshoots are combined like a box signed distance, −|max(−d, 0)|, with the normal pointing back
-        /// in.
-        /// </para>
-        /// <para>
-        /// APPROXIMATE on slanted parts of the profile (a bottle's shoulder): R(y) − r is a horizontal distance, a
-        /// little larger than the true distance to a sloping wall, and the wall normal is taken as horizontal.
-        /// Exact for straight-sided containers.
-        /// </para>
+        /// Inside: the smallest of R(y) − r, y and H − y, with the matching inward normal. Outside: the overshoots
+        /// combined like a box signed distance. APPROXIMATE on sloping walls (a bottle's shoulder), where R(y) − r is
+        /// horizontal and a little too large; exact for straight sides.
         /// </remarks>
         public static float SignedDistance(Vector3 localPoint, float[] radii, float height, out Vector3 inwardNormal)
         {

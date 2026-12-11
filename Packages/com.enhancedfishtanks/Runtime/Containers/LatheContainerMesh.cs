@@ -10,17 +10,8 @@ namespace EnhancedFishtanks.Containers
     /// <see cref="LatheProfile"/>: the closed liquid volume and the glass shell around it.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// The liquid mesh is the inner volume exactly, closed with a floor and a top cap, because the liquid shaders
-    /// draw its front faces for the body and its back faces for the free surface. The glass shell is a closed solid
-    /// between the inner profile and the profile pushed out by the glass thickness, with a floor of the same
-    /// thickness and a rim ring at the top, so it is open at the top: a cup's mouth, a bottle's neck.
-    /// </para>
-    /// <para>
-    /// Meshes are not generated at runtime: the editor's "Bake Container Meshes" command calls
-    /// <see cref="CreateLiquidMesh()"/> and <see cref="CreateGlassMesh()"/>, saves the results as mesh assets and
-    /// assigns them. Re-bake after editing the profile.
-    /// </para>
+    /// The liquid mesh is the closed inner volume; the glass is a shell outside it, open at the top (a cup's mouth,
+    /// a bottle's neck). Baked into assets in the editor; re-bake after editing the profile.
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(LatheTankVolume))]

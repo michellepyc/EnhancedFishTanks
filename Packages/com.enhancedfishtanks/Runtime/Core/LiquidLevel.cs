@@ -9,17 +9,10 @@ namespace EnhancedFishtanks
     /// and highest levels of the container, and the largest air gap the liquid could float up by.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Levels are measured along u, world up seen from the container (<see cref="UpLocal"/>): the liquid at rest fills
-    /// the region u·p ≤ <see cref="RestLevel"/> holding exactly <see cref="Volume"/>, whatever the tilt.
-    /// </para>
-    /// <para>
-    /// The volume is kept in double precision. Authoring sets a fill fraction (<see cref="SetFill01"/>), which is
-    /// turned into a volume with the shape at the next <see cref="Update"/>; pouring adds and removes exact volumes
-    /// (<see cref="Add"/>, <see cref="Remove"/>), so many small additions to a big tank are not lost to rounding.
-    /// Solves are cached and redone only when the orientation (by more than 0.01°), the shape or the volume changes.
-    /// Plain C#, no Unity objects: EditMode-testable, and nothing is allocated after construction.
-    /// </para>
+    /// Levels are measured along <see cref="UpLocal"/>: at rest the liquid fills u·p ≤ <see cref="RestLevel"/>. The
+    /// volume is a double so many small pours are not lost to rounding; a fill fraction set with
+    /// <see cref="SetFill01"/> becomes a volume at the next <see cref="Update"/>. Solves are cached until the
+    /// orientation (by more than 0.01°), the shape or the volume changes.
     /// </remarks>
     public sealed class LiquidLevel
     {

@@ -8,11 +8,9 @@ namespace EnhancedFishtanks.Containers
     /// container is baked again. The editor shows the result as a warning with a bake button.
     /// </summary>
     /// <remarks>
-    /// The check compares bounding boxes, which every such change moves: the glass mesh against
-    /// <see cref="IContainerMeshSource.OuterCenter"/> and <see cref="IContainerMeshSource.OuterSize"/> (an open face
-    /// has no wall, so opening or closing one changes them), the liquid meshes against the tank volume's
-    /// <see cref="ITankVolume.LocalBounds"/>, and the pick proxy against the glass. A change that keeps every bounding
-    /// box (a lathe profile reshaped inside the same height and widest radius) is not detected.
+    /// Compares bounding boxes: glass against the expected outer box, liquid against
+    /// <see cref="ITankVolume.LocalBounds"/>, the pick proxy against the glass. A lathe reshaped within the same
+    /// height and widest radius is not detected.
     /// </remarks>
     public static class ContainerMeshStatus
     {

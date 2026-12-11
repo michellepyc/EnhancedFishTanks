@@ -8,17 +8,9 @@ namespace EnhancedFishtanks.Tank
     /// <see cref="ITankMotionSource"/>.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// This is the single owner of per-frame tank motion. Whatever moves the tank (mouse drag, scripted shake,
-    /// animation, a parent object) runs first at execution order -300; this component runs at -200 and turns the
-    /// new pose into velocity, filtered acceleration, angular velocity and an agitation envelope. The liquid (-100)
-    /// and any agents in the tank (default order) then read the same numbers. No Rigidbody is needed or used.
-    /// </para>
-    /// <para>
-    /// Motion is measured at <see cref="MeasurementPoint"/>, which should sit at the liquid centre. A tank that
-    /// rotates about an off-centre pivot moves its liquid on an arc, and measuring the liquid centre's position
-    /// directly captures that tangential and centripetal acceleration without any extra terms.
-    /// </para>
+    /// Runs at -200: after whatever moves the tank (-300), before the liquid (-100) and fish (0). No Rigidbody.
+    /// Motion is measured at <see cref="MeasurementPoint"/> (the liquid centre), which also captures the arc of a
+    /// tank rotating about an off-centre pivot.
     /// </remarks>
     [DefaultExecutionOrder(-200)]
     [DisallowMultipleComponent]

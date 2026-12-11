@@ -7,10 +7,8 @@ namespace EnhancedFishtanks.Containers
     /// to the top, revolved about the vertical axis, plus the glass thickness.
     /// </summary>
     /// <remarks>
-    /// One asset drives everything about a lathed container: <c>LatheTankVolume</c> uses it for the walls agents
-    /// avoid, <c>LatheContainerMesh</c> revolves it into the liquid and glass meshes, the liquid shaders receive it
-    /// packed into four float4 values (16 radii, no arrays, so the SRP Batcher stays compatible), and the slosh
-    /// model takes its largest radius. Radii are inner (liquid) radii; the glass is built outside them.
+    /// One asset drives the walls, the meshes, the shaders (as four float4s) and the slosh. Radii are inner (liquid)
+    /// radii; the glass is built outside them.
     /// </remarks>
     [CreateAssetMenu(fileName = "LatheProfile", menuName = "Enhanced Fishtanks/Lathe Profile")]
     public sealed class LatheProfile : ScriptableObject

@@ -8,17 +8,9 @@ namespace EnhancedFishtanks.Tank
     /// seeded smooth noise.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Used where a human with a mouse is not: automated tests, repeatable shots for the demo video, and the
-    /// many-tank performance scene. Like the drag controller it only writes the Transform (execution order -300)
-    /// and everything else measures that, so scripted and hand-made motion are treated identically downstream.
-    /// Do not combine it with a <c>TankDragController</c> on the same tank; both would write the pose.
-    /// </para>
-    /// <para>
-    /// All offsets are relative to the pose the tank had when <see cref="Play"/> was called (the base pose) and
-    /// are expressed in the tank's local axes at that moment. Time advances with <see cref="Time.deltaTime"/>,
-    /// so identical frame sequences and seeds give identical motion.
-    /// </para>
+    /// For tests and repeatable demo shots. It only writes the Transform (-300), like the drag controller, so do not
+    /// put both on one tank. Offsets are relative to the pose at <see cref="Play"/>, in the tank's local axes; the
+    /// same frames and seed give the same motion.
     /// </remarks>
     [DefaultExecutionOrder(-300)]
     [DisallowMultipleComponent]

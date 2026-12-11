@@ -20,12 +20,7 @@ namespace EnhancedFishtanks.Input
     /// <summary>
     /// Stateless mouse and keyboard queries that work with either Unity input backend.
     /// </summary>
-    /// <remarks>
-    /// Projects may enable the Input System package, the legacy Input Manager, or both (Player Settings → Active
-    /// Input Handling). This class prefers the Input System when it is compiled in and falls back to the legacy
-    /// manager otherwise, so the drag controller and demo HUD do not each repeat that branching. It holds no
-    /// state: every call reads the current device state directly.
-    /// </remarks>
+    /// <remarks>Prefers the Input System when it is compiled in, otherwise the legacy Input Manager.</remarks>
     public static class DesktopInput
     {
         /// <summary>True when a mouse can be read with the active backend.</summary>

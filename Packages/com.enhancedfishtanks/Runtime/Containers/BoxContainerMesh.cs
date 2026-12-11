@@ -10,18 +10,8 @@ namespace EnhancedFishtanks.Containers
     /// it, open at the tank's open faces (the top by default), both from the tank's <see cref="BoxTankVolume"/>.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// The liquid mesh is the inner volume exactly: a closed box (top cap included), because the liquid shaders
-    /// draw its front faces for the water body and its back faces for the free surface. The glass shell wraps it
-    /// with walls <see cref="WallThickness"/> thick on every closed face and none on the open faces, so the liquid
-    /// sits inset from the outside of the glass by one wall thickness.
-    /// </para>
-    /// <para>
-    /// Meshes are not generated at runtime. The editor's "Bake Container Meshes" command calls
-    /// <see cref="CreateLiquidMesh"/> and <see cref="CreateGlassMesh"/>, saves the results as mesh assets and
-    /// assigns them to the filters referenced here, so a prefab works without any generation code running.
-    /// Re-bake after changing the tank's inner size or the wall thickness.
-    /// </para>
+    /// The liquid mesh is the closed inner box (the shaders need both its front and back faces). Meshes are baked
+    /// into assets in the editor, never generated at runtime; re-bake after changing the size, walls or open faces.
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(BoxTankVolume))]
@@ -142,11 +132,9 @@ namespace EnhancedFishtanks.Containers
         /// and rims framing each opening), so transparent back-face culling shows both glass surfaces correctly.
         /// </summary>
         /// <remarks>
-        /// Built on a grid: along each axis the shell spans the inner interval [−h, h] plus a wall layer on each
-        /// closed side, giving at most 3 × 3 × 3 cells. Every cell except the inner one is glass, and a quad is
-        /// emitted wherever glass meets air (the inside, an opening, or the outside). Neighbouring quads share whole
-        /// edges, so the shell has no T-junctions that could show hairline cracks. With only the top open this is the
-        /// usual open tank (walls and floor, a rim across the top of the walls).
+        /// Built on a grid of at most 3 × 3 × 3 cells (inner interval plus a wall layer on each closed side): every
+        /// cell but the inner one is glass, and a quad goes wherever glass meets air. Whole shared edges mean no
+        /// T-junction cracks.
         /// </remarks>
         public static Mesh CreateGlassMesh(Vector3 innerSize, float wall, BoxFaces openFaces)
         {

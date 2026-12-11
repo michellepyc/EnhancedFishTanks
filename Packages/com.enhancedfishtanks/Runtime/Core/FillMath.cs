@@ -7,20 +7,8 @@ namespace EnhancedFishtanks
     /// the same volume as when the container is upright.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Everything happens in the container's local frame, where world "up" becomes a unit vector u. Points below the
-    /// level surface satisfy u·p ≤ L; the volume of the container on that side is V(L), which increases
-    /// monotonically from 0 to the full volume as L goes from the container's lowest to its highest point. The
-    /// surface for a given liquid volume is found by bisection on L.
-    /// </para>
-    /// <para>
-    /// Box: V(L) is computed exactly with the corner formula for a box cut by a plane (a third-order finite
-    /// difference of max(0, t)³/6), dropping to the 2-D or 1-D version when u has zero components. Lathe: the
-    /// container is cut into slices along its axis; each slice is a disc whose area below the line u·p ≤ L is a
-    /// circular segment, integrated exactly across the slice with the segment area's antiderivative, so the result
-    /// has no stair-steps as the container passes through upright.
-    /// </para>
-    /// <para>All functions are pure and use double precision internally (the corner formula cancels large terms).</para>
+    /// In the container's local frame world up is a unit vector u and the liquid fills u·p ≤ L; the level L is found
+    /// by bisection on the exact volume V(L). Double precision inside. Method: Documentation~/Physics.md §8.
     /// </remarks>
     public static class FillMath
     {

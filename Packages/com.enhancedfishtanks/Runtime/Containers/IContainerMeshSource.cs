@@ -7,10 +7,7 @@ namespace EnhancedFishtanks.Containers
     /// A component that can generate a container's liquid and glass meshes and knows where to put them.
     /// </summary>
     /// <remarks>
-    /// Implemented by <see cref="BoxContainerMesh"/> and <see cref="LatheContainerMesh"/>. The editor's mesh baker
-    /// works only through this interface: it asks for the meshes, saves them as assets, assigns them to the filters
-    /// and resizes the pick proxy, so any container shape can be baked the same way. Generation runs only while
-    /// baking, never at runtime.
+    /// The editor's baker works only through this interface, so any container shape bakes the same way.
     /// </remarks>
     public interface IContainerMeshSource
     {

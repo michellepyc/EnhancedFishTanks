@@ -10,41 +10,10 @@ namespace EnhancedFishtanks.Liquid
     /// (slosh). Publishes the mean surface as an <see cref="IWaterSurface"/>.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Every frame (execution order -100, after <see cref="TankMotionState"/> has measured the tank at -200):
-    /// </para>
-    /// <list type="number">
-    /// <item>The rest surface is a level plane at the height that keeps the liquid's volume constant however the
-    /// container is tilted. The volume is fixed by <see cref="FillLevel01"/> as the fill height of the upright
-    /// container; when the container's orientation, fill or shape changes, the plane's height is solved again from
-    /// that volume (exact box and lathe volume formulas, see <see cref="FillMath"/>).</item>
-    /// <item>The surface is a sum of linear sloshing modes along each of the container's two horizontal axes:
-    /// η = Σ βₘ·ψₘ(x) + Σ βₙ·ψₙ(z). A box tank uses its odd rectangular modes m = 1, 3, 5, 7; a lathed container
-    /// (cup, bottle) uses the first four antisymmetric cylinder modes J₁(ξₙr/R)·cosθ (and ·sinθ), with R the radius
-    /// of its free surface (narrower in a bottle's shoulder). All modes live in the free surface's own frame: two
-    /// horizontal axes through the point where the container axis crosses the surface, sized to the surface's
-    /// actual width, which grows when the container tilts. These are the only modes horizontal shaking excites (see <see cref="SloshMath"/>). Each mode is a damped oscillator with its own natural frequency from the
-    /// dispersion relation ω² = g_eff·k·tanh(kh), driven by the tank's exact per-frame change in velocity. The
-    /// effective gravity includes the tank's vertical acceleration, so lifting the tank stiffens the slosh and
-    /// dropping it softens it.</item>
-    /// <item>Vertical motion also moves the surface directly (a phenomenological vertical response, see
-    /// <see cref="SloshForcing.VerticalResponse"/>): the edges climb when the container is lifted and drop when
-    /// it is lowered, then ring. Pulled down faster than gravity, the liquid lifts off the floor and floats as a
-    /// layer between two level planes (volume kept exact); when it lands, the impact splashes into the symmetric
-    /// modes (see <see cref="LiftOffMath.Step"/>).</item>
-    /// <item>Damping per mode is the physical viscous damping (Keulegan's boundary-layer formula plus bulk
-    /// dissipation, from the liquid's viscosity and the tank's size), a small residual game-feel term, and a term
-    /// growing with slosh amplitude that stands for run-up and wave breaking. Big sloshes die within a swing or
-    /// two, short waves die faster than long ones, and small sway lingers briefly, as in real tanks.</item>
-    /// <item>The displayed amplitudes are soft-limited so the surface never tilts past a maximum angle and never
-    /// rises past the top of the container (or sinks below its floor), which keeps the surface whole and
-    /// volume-neutral (every mode integrates to zero over the tank).</item>
-    /// </list>
-    /// <para>
-    /// <see cref="SurfacePlane"/> is the least-squares mean plane of that surface; cosmetic ripples drawn by the
-    /// shader are not included. The full wavy surface can be sampled with <see cref="SurfaceHeightOffset"/>. Every
-    /// tank owns its own state, so shaking one tank never affects another.
-    /// </para>
+    /// Each frame (-100, after <see cref="TankMotionState"/> at -200): solve the volume-keeping rest level for the
+    /// current tilt, step the sloshing modes from the tank's motion (plus lift-off), soft-limit what is shown so the
+    /// surface stays inside the container, and publish the mean plane. <see cref="SurfaceHeightOffset"/> samples
+    /// the full wavy surface. Walkthrough: Documentation~/Physics.md §7.
     /// </remarks>
     [DefaultExecutionOrder(-100)]
     [DisallowMultipleComponent]
@@ -679,13 +648,8 @@ namespace EnhancedFishtanks.Liquid
 
         /// <summary>
         /// Natural frequency, physical viscous damping and forcing coefficient of the four cylinder modes along one
-        /// axis (both axes are identical for a lathed container).
+        /// axis. Every mode reuses the first mode's wall damping (APPROXIMATION) plus its own bulk damping.
         /// </summary>
-        /// <remarks>
-        /// Viscous damping uses the Stephens correlation for the first mode for every mode (APPROXIMATION: no
-        /// published correlation for higher cylinder modes was used), plus the bulk term 2νk²/ω, which grows with k
-        /// and so damps the shorter modes harder.
-        /// </remarks>
         private void UpdateCylinderModeConstants(float radius, float[] frequency, float[] viscousDamping,
             float[] forcing)
         {
@@ -831,12 +795,8 @@ namespace EnhancedFishtanks.Liquid
         }
 
         /// <summary>
-        /// The free surface's own frame for this frame's pose and level: the point where the container's axis
-        /// crosses the surface, the half-width of the surface along each horizontal slosh axis (its chord through
-        /// that point: a tilted box's surface is longer than the box, a tilted lathe's surface is an ellipse R/cos θ
-        /// long along the tilt), and the centre of those chords. A lathe's modes use the profile radius at the
-        /// crossing height, so a bottle filled into its shoulder sloshes with the narrower surface's faster modes.
-        /// Upright containers get exactly their own size and centre.
+        /// The free surface's own frame: where the container's axis crosses it, its half-width along each slosh axis
+        /// (a tilted box's surface is longer than the box), the centre of those chords, and a lathe's radius there.
         /// </summary>
         private void UpdateSurfaceFrame(Transform container, Vector3 axisX, Vector3 axisZ)
         {

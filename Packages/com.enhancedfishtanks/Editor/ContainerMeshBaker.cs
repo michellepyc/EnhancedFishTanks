@@ -12,10 +12,8 @@ namespace EnhancedFishtanks.Editor
     /// plain assets and never depend on generation code running in a build.
     /// </summary>
     /// <remarks>
-    /// Meshes are written to a <c>Meshes</c> folder next to the prefab asset (or next to the scene for a scene
-    /// object), named after the object. Re-baking overwrites the existing assets in place, so their GUIDs, and
-    /// every reference to them, survive. Use the menu command on selected objects or prefab assets, or the
-    /// button in the <see cref="BoxContainerMesh"/> inspector.
+    /// Meshes go to a <c>Meshes</c> folder next to the prefab (or scene), named after the object. Re-baking
+    /// overwrites in place, so GUIDs and references survive.
     /// </remarks>
     public static class ContainerMeshBaker
     {

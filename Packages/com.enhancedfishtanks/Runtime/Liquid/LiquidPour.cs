@@ -10,29 +10,12 @@ namespace EnhancedFishtanks.Liquid
     /// (on the floor or against glass; there is no refill).
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Lives on the container next to its <see cref="LiquidSlosh"/>, whose tank volume must describe its openings
-    /// (<see cref="ITankOpenings"/>; both built-in tank volumes do). Runs after the slosh has placed the surface.
-    /// </para>
-    /// <para>
-    /// Each frame, for each opening, the head h is the height of the sloshing surface above the opening's lowest edge
-    /// point (<see cref="OpeningMath.LowestEdgePoint"/>), so waves spill over the rim in bursts. With h above
-    /// <see cref="OpeningMath.HeldFilm"/> (what surface tension holds on the rim) liquid leaves at
-    /// <see cref="OpeningMath.PourRate"/> (a weir over the edge, a glugging orifice once the opening is under the
-    /// surface, slower for viscous liquids), never more in one step than lies above the edge
-    /// (<see cref="LiquidSlosh.LiquidAbove"/>), so a big opening cannot overshoot it.
-    /// </para>
-    /// <para>
-    /// The stream leaves at a fraction of √(2gh): outwards over the edge, or straight out of an opening that is under
-    /// the surface (an upturned bottle's neck); then it falls under gravity. Its path is traced in short steps. The
-    /// first step that passes in through another container's opening (<see cref="OpeningMath.CrossesOpening"/>)
-    /// delivers the liquid there at once (<see cref="LiquidSlosh.AddLiquid"/>; what a full container cannot take is
-    /// lost); a step that ends inside another container's pick proxy without passing an opening has hit its glass; the
-    /// floor ends the rest. Other containers are found through their trigger pick proxies on the
-    /// <see cref="TankDragController.PickLayerName"/> layer, so every container that should catch liquid needs one.
-    /// The strongest stream is drawn by an optional <see cref="LineRenderer"/> as wide as a round jet carrying the
-    /// flow. Nothing is allocated per frame.
-    /// </para>
+    /// Per frame and opening: the head h is the wavy surface's height above the opening's lowest edge; above
+    /// <see cref="OpeningMath.HeldFilm"/> liquid leaves at <see cref="OpeningMath.PourRate"/>, never more than lies
+    /// above the edge. The stream's path is traced under gravity: passing in through another container's opening
+    /// fills it (<see cref="LiquidSlosh.AddLiquid"/>), ending inside its pick proxy means it hit glass, and the floor
+    /// ends the rest. Receivers are found through trigger proxies on the
+    /// <see cref="TankDragController.PickLayerName"/> layer. Details: Documentation~/Physics.md §10.
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(LiquidSlosh))]

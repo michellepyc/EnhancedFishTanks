@@ -3,31 +3,10 @@ using UnityEngine;
 namespace EnhancedFishtanks
 {
     /// <summary>
-    /// Pure math for the liquid's cosmetic surface effects: how agitated the tank is on a 0–1 scale, the small
-    /// wind-ripple-like waves drawn on top of the sloshing surface, how much foam the liquid carries, and the colour
-    /// of a thin poured stream.
+    /// The liquid's cosmetic effects: how agitated the tank is (0–1), small ripples on top of the slosh, how much
+    /// foam the liquid carries, and the colour of a thin poured stream. Cosmetic only: none of it feeds back into
+    /// the slosh or <see cref="IWaterSurface.SurfacePlane"/>. Background: Documentation~/Physics.md §11.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// COSMETIC. None of this feeds back into the slosh model or <see cref="IWaterSurface.SurfacePlane"/>; it only
-    /// decides what the shaders draw. The physics is used to make the cosmetics behave plausibly: ripples travel at
-    /// the speed of real capillary-gravity waves of their length, and a viscous liquid smooths them out.
-    /// </para>
-    /// <para>
-    /// Ripples: three short waves (wavelengths 2.6, 1.7 and 1.1 cm) travelling in fixed directions in the container's
-    /// own frame. Their frequency follows the capillary-gravity dispersion relation ω² = g·k + (γ/ρ)·k³ (deep water;
-    /// γ/ρ ≈ 7.3e-5 m³/s² for water), and their amplitude is set from a steepness s = a·k, kept small so the
-    /// surface's normal tilts by only a few degrees (visible as moving glints, sub-millimetre in height). Viscosity
-    /// damps a wave of wavenumber k at the rate 2νk² (Lamb, Hydrodynamics, §348); comparing that with ω gives a
-    /// factor ω / (ω + 2νk²): about 1 for water, much smaller for honey.
-    /// </para>
-    /// <para>
-    /// Foam: an amount from 0 to 1. A liquid keeps its preset's resting foam (a soda's head, water's thin meniscus
-    /// line); shaking whips up more once agitation passes a threshold, and a landing after lift-off adds a burst
-    /// that grows with the impact speed. The renderer smooths the amount with a fast attack and the preset's
-    /// foam lifetime as release.
-    /// </para>
-    /// </remarks>
     public static class LiquidEffectsMath
     {
         /// <summary>Number of ripple waves drawn on the surface.</summary>
@@ -159,14 +138,15 @@ namespace EnhancedFishtanks
         }
 
         /// <summary>
-        /// Colour of a layer of liquid <paramref name="thickness"/> metres thick (a poured stream), from the preset's
-        /// body colour <paramref name="body"/> (rgb, maximum opacity in a), absorption σ per channel
-        /// (<paramref name="absorption"/> × <paramref name="perChannel"/>) and <paramref name="darkening"/> (how much
-        /// thick paths darken towards their transmitted brightness, as in the body shader). Its opacity is the mean of
-        /// 1 − exp(−σ_c·d) over the channels, at least <see cref="MinimumStreamOpacity"/>; each channel darkens by its
-        /// transmittance; and the clearer the layer, the more it shows the white of reflected light (by the square of
-        /// its clearness). A stream of water is a pale glint; one of cola is dark brown.
+        /// Colour of a layer of liquid <paramref name="thickness"/> metres thick (a poured stream): opacity is the
+        /// mean of 1 − exp(−σ_c·d), at least <see cref="MinimumStreamOpacity"/>; each channel darkens by its
+        /// transmittance; clear layers turn whiter. Water gives a pale glint, cola dark brown.
         /// </summary>
+        /// <param name="body">The preset's body colour (rgb) and maximum opacity (a).</param>
+        /// <param name="absorption">σ (1/m).</param>
+        /// <param name="perChannel">Per-channel multipliers of σ.</param>
+        /// <param name="darkening">How much thick paths darken (0–1), as in the body shader.</param>
+        /// <param name="thickness">Layer thickness d (m).</param>
         public static Color ThinLayerColor(Color body, float absorption, Vector3 perChannel, float darkening,
             float thickness)
         {

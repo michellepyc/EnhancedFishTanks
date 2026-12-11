@@ -7,16 +7,8 @@ namespace EnhancedFishtanks
     /// edge, how fast it pours, and whether a falling stream passes in through an opening.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Pouring uses the classic hydraulics formulas. Over an edge (a weir) with the liquid h above the lowest point of
-    /// the edge: Q = C_d·⅔·w·√(2g)·h^(3/2), w the width of the edge under water. Through an opening entirely below
-    /// the surface (an orifice, e.g. an upturned bottle's neck): Q = C_d·A·√(2g·d), d the depth of its centre.
-    /// C_d ≈ 0.62 is the usual discharge coefficient for a sharp edge (Henderson, Open Channel Flow, ch. 6).
-    /// </para>
-    /// <para>
-    /// Both formulas assume a thin liquid. Viscous liquids pour more slowly; a factor 1/(1 + ν/ν½) with
-    /// ν½ = 2e-4 m²/s (APPROXIMATE, tuned so honey trickles while oil still pours) scales the flow.
-    /// </para>
+    /// Weir flow over an edge, Q = C_d·⅔·w·√(2g)·h^1.5; orifice flow through a submerged opening, Q = C_d·A·√(2gd);
+    /// slowed for viscous liquids. Sources and approximations: Documentation~/Physics.md §10.
     /// </remarks>
     public static class OpeningMath
     {

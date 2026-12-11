@@ -8,29 +8,16 @@ namespace EnhancedFishtanks.Input
     /// springs, so quick flicks produce the overshoot and sharp accelerations that make the liquid slosh.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// This is an optional input component for demos. It only writes the tank's Transform (execution order -300);
-    /// everything downstream (<see cref="TankMotionState"/>, the liquid, the fish) measures that Transform and has
-    /// no idea a mouse was involved. A scripted motion or an animation can replace it without other changes.
-    /// </para>
-    /// <para>
-    /// Left drag: a ray against the pick layers grabs the tank (a trigger collider on a <c>PickProxy</c> child).
-    /// The target point then slides on a camera-facing plane through the grab point, and the tank position follows
-    /// with a per-axis damped spring, a = k(target − x) − c·v.
-    /// Right drag: pitch and roll targets follow the mouse (degrees per pixel, clamped), about the camera's
-    /// horizontal right and forward axes, through a rotational spring with the same feel. On release the tilt
-    /// springs back; the position stays where it was dropped.
-    /// Arrow keys: tilt the selected tank (the one last clicked with either button; clicking empty space clears
-    /// the selection) at a steady rate, with the same mapping as a right-drag (up pitches the top away from the
-    /// camera, right rolls the right side down). A key tilt stays when the keys are released.
-    /// Both tilts are limited to <c>Max Tilt Degrees</c> between the tank's up axis and vertical, measured from
-    /// vertical rather than from the pose a drag started in, so repeated tilts cannot add up past the limit.
-    /// R: return to the pose the tank had when this component was enabled.
-    /// </para>
-    /// <para>
-    /// While nobody is dragging and the springs have settled, the controller stops writing the Transform, so the
-    /// editor or other scripts can move the tank freely; the next grab starts from wherever it is then.
-    /// </para>
+    /// Demo input; it only writes the Transform (-300), so anything else that moves the tank can replace it.
+    /// <list type="bullet">
+    /// <item>Left drag: grab the tank's <c>PickProxy</c> and move it on a camera-facing plane (spring
+    /// a = k(target − x) − c·v).</item>
+    /// <item>Right drag: pitch and roll about the camera's axes; springs back on release.</item>
+    /// <item>Arrow keys: tilt the last clicked tank at a steady rate; the tilt stays.</item>
+    /// <item>R: return to the pose at enable.</item>
+    /// </list>
+    /// Tilt is limited to <c>Max Tilt Degrees</c> from vertical. Once the springs settle it stops writing the
+    /// Transform, so other scripts can move the tank.
     /// </remarks>
     [DefaultExecutionOrder(-300)]
     [DisallowMultipleComponent]

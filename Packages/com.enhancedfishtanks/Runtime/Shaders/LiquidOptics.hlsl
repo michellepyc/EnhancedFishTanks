@@ -40,14 +40,9 @@ float SceneDistanceAlongRay(float2 screenUV, float3 rayDirectionWS)
     return sceneEyeDepth / cosine;
 }
 
-// Beer–Lambert law: the fraction of light absorbed over a path of length d through a medium with absorption
-// coefficient σ is 1 − exp(−σ d). Used directly as the liquid's opacity (single channel).
-// Beer–Lambert absorption per colour channel over a path of length d: transmittance T = exp(−σ·tint·d).
-// Returns rgb: the factor applied to the liquid colour, a: the opacity (mean of 1 − T).
-// The factor is the hue that survives the path (T over its brightest channel), so thin layers take the
-// least-absorbed colour (cola: red at the edges), darkened towards the brightest transmittance by
-// _AbsorptionTint.a (cola: a near-black core). With tint (1, 1, 1) and no darkening this is plain single-channel
-// absorption: factor 1, opacity 1 − exp(−σ·d).
+// Beer–Lambert absorption per colour channel over a path of length d: T = exp(−σ·tint·d).
+// rgb: the hue that survives (T over its brightest channel), darkened by _AbsorptionTint.a; a: opacity, mean(1 − T).
+// Thin cola shows red at the edges and a near-black core (Documentation~/Physics.md §12).
 half4 LiquidAbsorption(float thickness)
 {
     float3 transmitted = exp(-_Absorption * _AbsorptionTint.rgb * max(thickness, 0.0));

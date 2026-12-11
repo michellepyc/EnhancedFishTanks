@@ -3,24 +3,15 @@ using UnityEngine;
 namespace EnhancedFishtanks
 {
     /// <summary>
-    /// Pure geometry for container volumes, expressed in the container's own (local) space.
+    /// Geometry of a box tank's inner volume, in the container's local space.
     /// </summary>
-    /// <remarks>
-    /// Tank components convert world positions into local space, call these functions, and convert the results
-    /// back. Keeping the geometry here, free of <c>UnityEngine.Object</c> dependencies, lets EditMode tests check
-    /// every case (centre, near a wall, outside a face, outside a corner) without creating GameObjects.
-    /// </remarks>
     public static class VolumeMath
     {
         /// <summary>
         /// Signed distance from a local-space point to the walls of an axis-aligned box centred at the origin.
         /// </summary>
         /// <remarks>
-        /// Inside, the distance to the nearest face is min over axes of (hᵢ − |pᵢ|), and the inward normal points
-        /// along that axis towards the centre. Outside, the distance to the box is the length of the per-axis
-        /// overshoot q = max(|p| − h, 0); it is returned negated, with the inward normal pointing from the point
-        /// back towards the nearest point on the box (−sign(p)·q / |q|). This is the standard box signed distance
-        /// function (Quílez, "distance functions").
+        /// The standard box signed distance (Quílez): inside min(hᵢ − |pᵢ|); outside −|max(|p| − h, 0)|.
         /// </remarks>
         /// <param name="localPoint">Query point in the box's local space (metres).</param>
         /// <param name="halfExtents">Half the inner size along each axis (metres, all positive).</param>

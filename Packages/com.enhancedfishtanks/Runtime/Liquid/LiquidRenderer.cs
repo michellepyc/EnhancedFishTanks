@@ -7,21 +7,9 @@ namespace EnhancedFishtanks.Liquid
     /// Pushes this frame's container pose and liquid surface into the two liquid materials (surface and body).
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Runs at execution order -50: after <see cref="LiquidSlosh"/> (-100) has placed the surface and before agents
-    /// (default order) read anything. It reads the surface only through <see cref="IWaterSurface"/> and the
-    /// container through its <see cref="BoxTankVolume"/> or <see cref="LatheTankVolume"/>, all found once with
-    /// <c>GetComponentInParent</c>. Box and lathe containers share the same two shaders; a container-type property
-    /// switches the inside test and exit distance (a uniform branch, so no extra shader variants).
-    /// </para>
-    /// <para>
-    /// Each renderer gets its own material instance, cloned once in <c>Awake</c> and destroyed in
-    /// <c>OnDestroy</c>. A MaterialPropertyBlock would make the renderers incompatible with the SRP Batcher, so it
-    /// is deliberately not used. Property IDs are cached in static readonly fields, and every value is checked
-    /// for NaN/∞ before it reaches the GPU; a bad value falls back to a level surface at the container centre.
-    /// The liquid shaders draw nothing until this component has set the values, so the liquid is visible in Play
-    /// mode only.
-    /// </para>
+    /// Runs at -50, after <see cref="LiquidSlosh"/> (-100). Each renderer gets its own material instance (a
+    /// MaterialPropertyBlock would break SRP Batcher compatibility); values are checked for NaN/∞ before they reach
+    /// the GPU. The shaders draw nothing until these values are set, so the liquid shows in Play mode only.
     /// </remarks>
     [DefaultExecutionOrder(-50)]
     [DisallowMultipleComponent]
@@ -385,9 +373,8 @@ namespace EnhancedFishtanks.Liquid
         /// walls (m), z = thickness of the foam head and meniscus seen through the glass (m), w = the noise clock.
         /// </summary>
         /// <remarks>
-        /// The amount tends to <see cref="LiquidEffectsMath.FoamTarget"/> plus any landing burst, rising within
-        /// <see cref="FoamAttackTime"/> and falling over the preset's foam lifetime; the burst itself fades over the
-        /// same lifetime. Paused frames (zero time step) leave it unchanged.
+        /// Rises within <see cref="FoamAttackTime"/> towards <see cref="LiquidEffectsMath.FoamTarget"/> plus any
+        /// landing burst, and falls over the preset's foam lifetime.
         /// </remarks>
         private Vector4 FoamUniform(float clock)
         {

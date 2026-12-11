@@ -6,14 +6,8 @@ namespace EnhancedFishtanks.Liquid
     /// A reusable description of one liquid: how it moves (viscosity) and how it looks (colour and absorption).
     /// </summary>
     /// <remarks>
-    /// Assign a preset to a tank's <see cref="LiquidSlosh"/>: the slosh model takes its damping from the viscosity,
-    /// and <see cref="LiquidRenderer"/> copies the colours and absorption into the tank's own material instances.
-    /// The same container can therefore hold water, oil or honey just by swapping the asset, and many tanks can
-    /// share one preset without sharing any runtime state.
-    /// <para>
-    /// Typical kinematic viscosities near room temperature (APPROXIMATE; they vary strongly with temperature and
-    /// product): water 1.0e-6, vegetable oil about 9e-5, honey about 2e-3 m²/s.
-    /// </para>
+    /// Assign it to a tank's <see cref="LiquidSlosh"/>; swapping the asset turns water into oil or honey. Typical
+    /// kinematic viscosities (APPROXIMATE): water 1.0e-6, vegetable oil about 9e-5, honey about 2e-3 m²/s.
     /// </remarks>
     [CreateAssetMenu(fileName = "LiquidPreset", menuName = "Enhanced Fishtanks/Liquid Preset")]
     public sealed class LiquidPreset : ScriptableObject

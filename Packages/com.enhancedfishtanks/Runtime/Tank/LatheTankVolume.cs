@@ -8,16 +8,9 @@ namespace EnhancedFishtanks.Tank
     /// revolved radius profile, not by physics colliders.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// The container's local frame has its origin at the centre of the inner floor and its axis along +Y; the
-    /// liquid occupies 0 ≤ y ≤ H inside radius R(y) from the <see cref="LatheProfile"/>. Like
-    /// <see cref="BoxTankVolume"/>, transform scale is ignored (dimensions come only from the profile) and a
-    /// warning is logged once if the container is scaled.
-    /// </para>
-    /// <para>
-    /// Distances are approximate on slanted parts of the profile (a bottle's shoulder); see
-    /// <see cref="LatheMath.SignedDistance"/> and the write-up's limitations section.
-    /// </para>
+    /// Origin at the centre of the inner floor, axis +Y, radius R(y) from the <see cref="LatheProfile"/>. Scale is
+    /// ignored, as for <see cref="BoxTankVolume"/>. Distances are approximate on sloping walls
+    /// (<see cref="LatheMath.SignedDistance"/>).
     /// </remarks>
     [DisallowMultipleComponent]
     public sealed class LatheTankVolume : MonoBehaviour, ITankVolume, ITankOpenings

@@ -3,13 +3,9 @@ using UnityEngine;
 namespace EnhancedFishtanks
 {
     /// <summary>
-    /// Pure, stateless math for turning a sequence of Transform poses into smooth motion signals.
+    /// Turning a sequence of Transform poses into smooth motion signals (used by <c>TankMotionState</c>).
+    /// Background: Documentation~/Physics.md §9.
     /// </summary>
-    /// <remarks>
-    /// <c>TankMotionState</c> calls these every frame. Keeping them static and free of <c>UnityEngine.Object</c>
-    /// dependencies means EditMode tests can check them directly and every tank shares the same, verified math
-    /// without sharing any state.
-    /// </remarks>
     public static class MotionMath
     {
         /// <summary>
@@ -67,11 +63,7 @@ namespace EnhancedFishtanks
         /// Blend factor for a first-order low-pass filter, <c>y += α (x − y)</c>, that behaves the same at any
         /// frame rate.
         /// </summary>
-        /// <remarks>
-        /// α = 1 − exp(−Δt/τ) is the exact discretization of the continuous filter dy/dt = (x − y)/τ for an input
-        /// held constant over the step. Two short steps therefore give exactly the same result as one long step,
-        /// which a fixed α (for example 0.1 per frame) would not.
-        /// </remarks>
+        /// <remarks>α = 1 − exp(−Δt/τ), so two short steps equal one long step.</remarks>
         /// <param name="deltaTime">Step length in seconds. Non-positive values return 0 (no change).</param>
         /// <param name="timeConstant">Time constant τ in seconds. Non-positive values return 1 (no smoothing).</param>
         /// <returns>α in [0, 1].</returns>
@@ -95,11 +87,7 @@ namespace EnhancedFishtanks
         /// <paramref name="attackTimeConstant"/> and towards a falling input with the (usually longer)
         /// <paramref name="releaseTimeConstant"/>.
         /// </summary>
-        /// <remarks>
-        /// This is the standard peak-follower used in audio compressors. Applied to tank agitation it reacts within
-        /// a few frames to a shake but decays slowly afterwards, so a stress value driven by it does not flicker
-        /// when the raw acceleration oscillates through zero.
-        /// </remarks>
+        /// <remarks>A peak follower: reacts to a shake within frames, then decays slowly instead of flickering.</remarks>
         /// <param name="current">The envelope value after the previous step.</param>
         /// <param name="input">The raw signal this step.</param>
         /// <param name="deltaTime">Step length in seconds.</param>

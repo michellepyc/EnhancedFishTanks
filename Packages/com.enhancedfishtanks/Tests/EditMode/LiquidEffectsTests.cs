@@ -85,14 +85,6 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
-        public void LandingFoam_GrowsWithImpactSpeed_AndSaturates()
-        {
-            Assert.AreEqual(0f, LiquidEffectsMath.LandingFoam(0f));
-            Assert.AreEqual(0.5f, LiquidEffectsMath.LandingFoam(0.5f * LiquidEffectsMath.FullFoamLandingSpeed), 1e-6f);
-            Assert.AreEqual(1f, LiquidEffectsMath.LandingFoam(10f));
-        }
-
-        [Test]
         public void FoamBandWidth_IsTheMeniscusAtRest_GrowsWithFoam_AndFitsSmallCups()
         {
             Assert.AreEqual(LiquidEffectsMath.MeniscusWidth, LiquidEffectsMath.FoamBandWidth(0f, 0.5f), 1e-7f);

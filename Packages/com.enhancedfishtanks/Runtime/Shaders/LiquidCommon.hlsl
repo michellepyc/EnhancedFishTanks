@@ -29,8 +29,6 @@ CBUFFER_START(UnityPerMaterial)
     float4 _BoxHalfExtents;     // xyz: inner half size (m) (lathe: R_max, H/2, R_max); w: 1 once values are set
     float4 _ModesX;             // amplitudes (m) of the sloshing modes m = 1, 3, 5, 7 along the container's X axis
     float4 _ModesZ;             // amplitudes (m) of the sloshing modes n = 1, 3, 5, 7 along the container's Z axis
-    float4 _EvenModes;          // symmetric modes (m): box (X m=2, X m=4, Z m=2, Z m=4); lathe (axisymmetric 1, 2, -, -)
-    float4 _LiquidBottom;       // xyz: a point on the level underside of liquid floating off the floor; w: 1 while it floats
     float4 _Ripple;             // xyz: amplitudes (m) of the three cosmetic ripples; w: ripple clock (s)
     float4 _SurfaceFrame;       // free surface frame: xy = horizontal slosh axis X (world x, z); zw = half-widths along X and Z (m)
     float4 _SurfaceCentre;      // xy: world x, z of the surface centre; z: surface radius of a lathed container (m)

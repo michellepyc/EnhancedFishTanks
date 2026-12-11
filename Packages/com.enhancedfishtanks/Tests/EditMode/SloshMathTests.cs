@@ -118,21 +118,6 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
-        public void EffectiveGravity_ChangesFrequency_AndIsClamped()
-        {
-            float k = BoxModes.Wavenumber(Length, 1);
-            float normal = SloshMath.ModeFrequency(SloshForcing.EffectiveGravity(0f), k, Depth);
-            float lifted = SloshMath.ModeFrequency(SloshForcing.EffectiveGravity(SloshMath.Gravity), k, Depth);
-            // Doubling gravity raises ω by √2.
-            Assert.AreEqual(Mathf.Sqrt(2f) * normal, lifted, 1e-3f);
-
-            Assert.AreEqual(SloshForcing.MinimumGravityFraction * SloshMath.Gravity,
-                SloshForcing.EffectiveGravity(-2f * SloshMath.Gravity), 1e-4f);
-            Assert.AreEqual(SloshForcing.MaximumGravityFactor * SloshMath.Gravity,
-                SloshForcing.EffectiveGravity(10f * SloshMath.Gravity), 1e-4f);
-        }
-
-        [Test]
         public void FreeDecay_FollowsExpEnvelope()
         {
             // Release from β = 0.1 at rest and compare each positive peak with 0.1·exp(−ζωt).

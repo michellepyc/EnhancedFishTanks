@@ -1,5 +1,5 @@
 // Container shape in the liquid shaders: container space, the box or lathe inside test, how far a ray travels to the
-// walls, and the underside of floating liquid.
+// walls.
 // Part of LiquidCommon.hlsl (include that file, not this one): uses its CBUFFER and helpers.
 
 #ifndef ENHANCED_FISHTANKS_LIQUID_CONTAINER_INCLUDED
@@ -34,19 +34,6 @@ float LatheRadiusAt(float y)
     float t = saturate(y / max(_LatheHeight, 1e-4)) * 15.0;
     int i = min((int)floor(t), 14);
     return lerp(LatheProfileSample(i), LatheProfileSample(i + 1), t - i);
-}
-
-// True while the liquid floats off the container floor (thrown up when the container is pulled down faster than
-// gravity). Its underside is then the level plane through _LiquidBottom; otherwise the floor bounds it.
-bool LiquidIsFloating()
-{
-    return _LiquidBottom.w > 0.5;
-}
-
-// Height (m) of a world point above the floating liquid's level underside: positive inside the liquid.
-float HeightAboveBottom(float3 positionWS)
-{
-    return positionWS.y - _LiquidBottom.y;
 }
 
 // Distance along a ray from a point inside an axis-aligned box (container space) to where it leaves the box.
@@ -121,19 +108,6 @@ float HorizontalWallDistance(float3 pointCS)
     else
     {
         distance = min(_BoxHalfExtents.x - abs(pointCS.x), _BoxHalfExtents.z - abs(pointCS.z));
-    }
-
-    return distance;
-}
-
-// Distance along a downward ray from a point in the floating liquid to its underside, or LIQUID_NO_HIT if the
-// liquid rests on the floor or the ray does not descend.
-float DistanceToBottomFromAbove(float3 originWS, float3 directionWS)
-{
-    float distance = LIQUID_NO_HIT;
-    if (LiquidIsFloating() && directionWS.y < -1e-5)
-    {
-        distance = max(0.0, HeightAboveBottom(originWS) / -directionWS.y);
     }
 
     return distance;

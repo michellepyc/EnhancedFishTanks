@@ -3,8 +3,8 @@ using UnityEngine;
 namespace EnhancedFishtanks
 {
     /// <summary>
-    /// Sloshing modes of an upright circular cylinder of radius R: antisymmetric modes J₁(ξₙr/R)·cosθ, axisymmetric
-    /// ("breathing") modes J₀(λₙr/R), and the Bessel functions behind them. Derivation: Documentation~/Physics.md §2.
+    /// Sloshing modes of an upright circular cylinder of radius R: antisymmetric modes J₁(ξₙr/R)·cosθ and the Bessel
+    /// function behind them. Derivation: Documentation~/Physics.md §2.
     /// </summary>
     public static class CylinderModes
     {
@@ -86,65 +86,6 @@ namespace EnhancedFishtanks
         {
             float xi = Root(index);
             return 4f / (xi * xi * Mathf.Max(radius, 1e-4f));
-        }
-
-        /// <summary>λₙ, the n-th zero of J₁ (3.8317, 7.0156): the axisymmetric modes meet the wall with zero slope.</summary>
-        public static float AxisymmetricRoot(int index)
-        {
-            return index == 0 ? 3.8317f : 7.0156f;
-        }
-
-        /// <summary>J₀(λₙ), which normalises axisymmetric mode n to 1 at the wall.</summary>
-        public static float AxisymmetricWallValue(int index)
-        {
-            return index == 0 ? -0.402759f : 0.300116f;
-        }
-
-        /// <summary>
-        /// Axisymmetric mode ψ = J₀(λₙr/R)/J₀(λₙ), r clamped to R. 1 at the wall; adds no volume.
-        /// </summary>
-        public static float AxisymmetricShape(float radius, int index, float r)
-        {
-            float clampedR = Mathf.Min(Mathf.Abs(r), Mathf.Max(radius, 1e-4f));
-            return BesselJ0(AxisymmetricRoot(index) * clampedR / Mathf.Max(radius, 1e-4f)) /
-                   AxisymmetricWallValue(index);
-        }
-
-        /// <summary>Largest |ψ| of axisymmetric mode n: at the centre, 1/|J₀(λₙ)| (2.48 and 3.33).</summary>
-        public static float AxisymmetricShapeMaximum(int index)
-        {
-            return 1f / Mathf.Abs(AxisymmetricWallValue(index));
-        }
-
-        /// <summary>Weight of axisymmetric mode n in the vertical response: (λ₁/λₙ)², so 1 and about 0.30.</summary>
-        public static float AxisymmetricResponseWeight(int index)
-        {
-            float ratio = AxisymmetricRoot(0) / AxisymmetricRoot(index);
-            return ratio * ratio;
-        }
-
-        /// <summary>J₀(x), Numerical Recipes bessj0 (absolute error about 1e-8). The shaders use the same formula.</summary>
-        public static float BesselJ0(float x)
-        {
-            double ax = System.Math.Abs((double)x);
-            if (ax < 8.0)
-            {
-                double y = (double)x * x;
-                double a1 = 57568490574.0 + y * (-13362590354.0 + y * (651619640.7 + y * (-11214424.18 +
-                    y * (77392.33017 + y * -184.9052456))));
-                double a2 = 57568490411.0 + y * (1029532985.0 + y * (9494680.718 + y * (59272.64853 +
-                    y * (267.8532712 + y))));
-                return (float)(a1 / a2);
-            }
-
-            double z = 8.0 / ax;
-            double zz = z * z;
-            double xx = ax - 0.785398164;
-            double p = 1.0 + zz * (-0.1098628627e-2 + zz * (0.2734510407e-4 + zz * (-0.2073370639e-5 +
-                zz * 0.2093887211e-6)));
-            double q = -0.1562499995e-1 + zz * (0.1430488765e-3 + zz * (-0.6911147651e-5 + zz * (0.7621095161e-6 -
-                zz * 0.934935152e-7)));
-            return (float)(System.Math.Sqrt(0.636619772 / ax) * (System.Math.Cos(xx) * p - z * System.Math.Sin(xx) * q));
         }
 
         /// <summary>J₁(x), Numerical Recipes bessj1 (absolute error about 1e-8). The shaders use the same formula.</summary>

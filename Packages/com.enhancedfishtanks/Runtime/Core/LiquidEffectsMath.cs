@@ -24,9 +24,6 @@ namespace EnhancedFishtanks
         /// <summary>Agitation level below which shaking adds no foam (gentle handling only ripples the surface).</summary>
         public const float FoamAgitationThreshold = 0.15f;
 
-        /// <summary>Landing speed (m/s) whose splash adds a full foam burst.</summary>
-        public const float FullFoamLandingSpeed = 1.5f;
-
         /// <summary>Width (m) of the foam band at the walls with no foam: the meniscus line.</summary>
         public const float MeniscusWidth = 0.0015f;
 
@@ -58,12 +55,6 @@ namespace EnhancedFishtanks
         {
             float whipped = Mathf.Max(agitationLevel - FoamAgitationThreshold, 0f) / (1f - FoamAgitationThreshold);
             return Mathf.Clamp01(Mathf.Clamp01(restFoam) + whipped);
-        }
-
-        /// <summary>Foam burst (0–1) from liquid landing at <paramref name="impactSpeed"/> (m/s): v / 1.5 m/s, clamped.</summary>
-        public static float LandingFoam(float impactSpeed)
-        {
-            return Mathf.Clamp01(impactSpeed / FullFoamLandingSpeed);
         }
 
         /// <summary>

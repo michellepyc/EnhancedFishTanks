@@ -4,8 +4,8 @@ namespace EnhancedFishtanks
 {
     /// <summary>
     /// Constants and helpers shared by the slosh model. The model itself is split by topic: <see cref="BoxModes"/>,
-    /// <see cref="CylinderModes"/>, <see cref="SloshForcing"/>, <see cref="SloshDamping"/>,
-    /// <see cref="SloshIntegrator"/> and <see cref="LiftOffMath"/>. Derivations: Documentation~/Physics.md §1.
+    /// <see cref="CylinderModes"/>, <see cref="SloshDamping"/> and <see cref="SloshIntegrator"/>.
+    /// Derivations: Documentation~/Physics.md §1.
     /// </summary>
     public static class SloshMath
     {
@@ -28,12 +28,6 @@ namespace EnhancedFishtanks
         public const int ModesPerAxis = 4;
 
         /// <summary>
-        /// Symmetric modes simulated per axis (box: m = 2, 4; cylinder: the first two axisymmetric modes). Only
-        /// vertical shaking drives them.
-        /// </summary>
-        public const int EvenModesPerAxis = 2;
-
-        /// <summary>
         /// Natural angular frequency (rad/s) of a mode with wavenumber k in liquid of depth h: ω² = g·k·tanh(kh).
         /// </summary>
         /// <param name="gravity">Effective gravity (m/s²).</param>
@@ -52,6 +46,15 @@ namespace EnhancedFishtanks
         {
             float rateTerm = state.Rate / Mathf.Max(naturalFrequency, 1e-3f);
             return Mathf.Sqrt(state.Amplitude * state.Amplitude + rateTerm * rateTerm);
+        }
+
+        /// <summary>
+        /// Heuristic extra acceleration (h/2)·α·coupling from angular acceleration α about the other horizontal
+        /// axis. Not part of the linear theory (Documentation~/Physics.md §4).
+        /// </summary>
+        public static float RotationCoupling(float coupling, float depth, float angularAcceleration)
+        {
+            return coupling * 0.5f * Mathf.Max(depth, 0f) * angularAcceleration;
         }
 
         /// <summary>Soft limit: limit · tanh(value / limit). Linear for small values, never reaching ±limit.</summary>

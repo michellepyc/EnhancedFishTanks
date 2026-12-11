@@ -16,8 +16,6 @@ Shader "EnhancedFishtanks/LiquidSurface"
         [HideInInspector] _BoxHalfExtents ("Box Half Extents", Vector) = (0.5, 0.3, 0.25, 0)
         [HideInInspector] _ModesX ("Slosh Modes X", Vector) = (0, 0, 0, 0)
         [HideInInspector] _ModesZ ("Slosh Modes Z", Vector) = (0, 0, 0, 0)
-        [HideInInspector] _EvenModes ("Slosh Even Modes", Vector) = (0, 0, 0, 0)
-        [HideInInspector] _LiquidBottom ("Liquid Bottom", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Ripple ("Ripples", Vector) = (0, 0, 0, 0)
         [HideInInspector] _SurfaceFrame ("Surface Frame", Vector) = (1, 0, 0.5, 0.5)
         [HideInInspector] _SurfaceCentre ("Surface Centre", Vector) = (0, 0, 0, 0)
@@ -109,11 +107,9 @@ Shader "EnhancedFishtanks/LiquidSurface"
                 outputDepth = hitCS.z / hitCS.w;
 
                 // 5. Liquid below the surface along the ray, until the back face (where the ray leaves the convex
-                //    container), the nearest opaque object, or the underside of floating liquid, whichever comes
-                //    first.
+                //    container) or the nearest opaque object, whichever comes first.
                 float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
                 float thickness = min(backFaceDistance, SceneDistanceAlongRay(screenUV, rayWS)) - t;
-                thickness = min(thickness, DistanceToBottomFromAbove(hitWS, rayWS));
                 half4 absorption = LiquidAbsorption(thickness);
                 half bodyAlpha = absorption.a * _WaterColor.a;
 

@@ -14,12 +14,6 @@ namespace EnhancedFishtanks
             return 2 * index + 1;
         }
 
-        /// <summary>Mode number m of the i-th simulated symmetric mode: 2, 4.</summary>
-        public static int EvenModeNumber(int index)
-        {
-            return 2 * index + 2;
-        }
-
         /// <summary>Wavenumber kₘ = mπ/L (1/m).</summary>
         public static float Wavenumber(float length, int modeNumber)
         {
@@ -79,13 +73,6 @@ namespace EnhancedFishtanks
             }
 
             return -24f / (modeNumber * modeNumber * Mathf.PI * Mathf.PI * Mathf.Max(length, 1e-4f));
-        }
-
-        /// <summary>Weight of symmetric mode i in the vertical response: (2/m)², so 1 for m = 2 and ¼ for m = 4.</summary>
-        public static float EvenModeResponseWeight(int index)
-        {
-            float ratio = 2f / EvenModeNumber(index);
-            return ratio * ratio;
         }
     }
 }

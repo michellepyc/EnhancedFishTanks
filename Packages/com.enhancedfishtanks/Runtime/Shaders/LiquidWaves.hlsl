@@ -33,33 +33,6 @@ float BesselJ1(float x)
     return ax < 8.0 ? small : large;
 }
 
-// Bessel function J₀(x): Numerical Recipes (bessj0), the same formula as CylinderModes.BesselJ0. Both branches are
-// evaluated (with a safe argument) and selected, so the compiler sees no early return.
-float BesselJ0(float x)
-{
-    float ax = abs(x);
-    float y = x * x;
-    float a1 = 57568490574.0 + y * (-13362590354.0 + y * (651619640.7 + y * (-11214424.18 +
-               y * (77392.33017 + y * -184.9052456))));
-    float a2 = 57568490411.0 + y * (1029532985.0 + y * (9494680.718 + y * (59272.64853 +
-               y * (267.8532712 + y))));
-    float small = a1 / a2;
-
-    float axSafe = max(ax, 8.0);
-    float z = 8.0 / axSafe;
-    float zz = z * z;
-    float xx = axSafe - 0.785398164;
-    float p = 1.0 + zz * (-0.1098628627e-2 + zz * (0.2734510407e-4 + zz * (-0.2073370639e-5 + zz * 0.2093887211e-6)));
-    float q = -0.1562499995e-1 + zz * (0.1430488765e-3 + zz * (-0.6911147651e-5 + zz * (0.7621095161e-6 -
-              zz * 0.934935152e-7)));
-    float large = sqrt(0.636619772 / axSafe) * (cos(xx) * p - z * sin(xx) * q);
-    return ax < 8.0 ? small : large;
-}
-
-// Axisymmetric cylinder modes J₀(λₙr/R)/J₀(λₙ), λₙ the zeros of J₁ (see CylinderModes.AxisymmetricRoot).
-static const float2 LiquidAxisymmetricRoots = float2(3.8317, 7.0156);
-static const float2 LiquidAxisymmetricWallValues = float2(-0.402759, 0.300116);
-
 // Roots ξₙ of J₁′ and the wall values J₁(ξₙ) of the four cylinder modes (see CylinderModes.Root).
 static const float4 LiquidCylinderRoots = float4(1.8412, 5.3314, 8.5363, 11.7060);
 static const float4 LiquidCylinderWallValues = float4(0.581865, -0.346126, 0.273300, -0.233304);
@@ -86,16 +59,11 @@ float LatheSurfaceOffset(float2 st)
     float clampedR = min(r, radius);
     float4 kr = LiquidCylinderRoots * (clampedR / radius);
     float4 shape = float4(BesselJ1(kr.x), BesselJ1(kr.y), BesselJ1(kr.z), BesselJ1(kr.w)) / LiquidCylinderWallValues;
-    float2 lr = LiquidAxisymmetricRoots * (clampedR / radius);
-    float2 axisymmetric = float2(BesselJ0(lr.x), BesselJ0(lr.y)) / LiquidAxisymmetricWallValues;
-    return (dot(_ModesX, shape) * q.x + dot(_ModesZ, shape) * q.y) / r + dot(_EvenModes.xy, axisymmetric);
+    return (dot(_ModesX, shape) * q.x + dot(_ModesZ, shape) * q.y) / r;
 }
 
 // Mode numbers of the four simulated modes per axis (only odd modes respond to horizontal shaking).
 static const float4 LiquidModeNumbers = float4(1.0, 3.0, 5.0, 7.0);
-
-// Mode numbers of the two symmetric box modes per axis (driven only by vertical shaking).
-static const float2 LiquidEvenModeNumbers = float2(2.0, 4.0);
 
 // Phases mπ(x + L/2)/L of the four modes along one axis, with x clamped to the container (L = 2·halfLength).
 float4 ModePhases(float coordinate, float halfLength)
@@ -149,12 +117,8 @@ float SurfaceOffset(float3 positionWS)
     else
     {
         float2 halfLength = max(_SurfaceFrame.zw, 1e-4);
-        float2 q = clamp(st, -halfLength, halfLength);
-        float2 evenPhaseX = LiquidEvenModeNumbers * PI * (q.x + halfLength.x) / (2.0 * halfLength.x);
-        float2 evenPhaseZ = LiquidEvenModeNumbers * PI * (q.y + halfLength.y) / (2.0 * halfLength.y);
         offset = dot(_ModesX, cos(ModePhases(st.x, halfLength.x))) +
-                 dot(_ModesZ, cos(ModePhases(st.y, halfLength.y))) +
-                 dot(_EvenModes.xy, cos(evenPhaseX)) + dot(_EvenModes.zw, cos(evenPhaseZ));
+                 dot(_ModesZ, cos(ModePhases(st.y, halfLength.y)));
     }
 
     return offset + RippleOffset(ToContainerPoint(positionWS));
@@ -187,13 +151,8 @@ float3 SurfaceNormalAt(float3 positionWS)
     else
     {
         float2 halfLength = max(_SurfaceFrame.zw, 1e-4);
-        float2 q = clamp(st, -halfLength, halfLength);
-        float2 evenKX = LiquidEvenModeNumbers * PI / (2.0 * halfLength.x);
-        float2 evenKZ = LiquidEvenModeNumbers * PI / (2.0 * halfLength.y);
-        gradient.x = -dot(_ModesX, LiquidModeNumbers * PI / (2.0 * halfLength.x) * sin(ModePhases(st.x, halfLength.x)))
-                     - dot(_EvenModes.xy, evenKX * sin(evenKX * (q.x + halfLength.x)));
-        gradient.y = -dot(_ModesZ, LiquidModeNumbers * PI / (2.0 * halfLength.y) * sin(ModePhases(st.y, halfLength.y)))
-                     - dot(_EvenModes.zw, evenKZ * sin(evenKZ * (q.y + halfLength.y)));
+        gradient.x = -dot(_ModesX, LiquidModeNumbers * PI / (2.0 * halfLength.x) * sin(ModePhases(st.x, halfLength.x)));
+        gradient.y = -dot(_ModesZ, LiquidModeNumbers * PI / (2.0 * halfLength.y) * sin(ModePhases(st.y, halfLength.y)));
     }
 
     // Slosh slopes along the horizontal surface axes; the cosmetic ripples' slopes along the container's own axes.

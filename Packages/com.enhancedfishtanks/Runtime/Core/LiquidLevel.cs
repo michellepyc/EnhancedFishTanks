@@ -5,8 +5,8 @@ namespace EnhancedFishtanks
 {
     /// <summary>
     /// How much liquid a container holds and where it sits: the volume (the one source of truth), the fill fraction
-    /// it corresponds to, and, for the container's current orientation, the volume-preserving rest level, the lowest
-    /// and highest levels of the container, and the largest air gap the liquid could float up by.
+    /// it corresponds to, and, for the container's current orientation, the volume-preserving rest level and the lowest
+    /// and highest levels of the container.
     /// </summary>
     /// <remarks>
     /// Levels are measured along <see cref="UpLocal"/>: at rest the liquid fills u·p ≤ <see cref="RestLevel"/>. The
@@ -51,12 +51,6 @@ namespace EnhancedFishtanks
 
         /// <summary>The container's highest level along <see cref="UpLocal"/>.</summary>
         public double LevelMax { get; private set; }
-
-        /// <summary>
-        /// The largest gap under floating liquid (m): when its top reaches the container's highest point, i.e. the
-        /// gap holds all the air.
-        /// </summary>
-        public double MaxGap { get; private set; }
 
         /// <summary>Sets the fill fraction (0–1) of the upright container; the volume follows at the next update.</summary>
         public void SetFill01(float fill01)
@@ -132,7 +126,6 @@ namespace EnhancedFishtanks
             LevelMin = min;
             LevelMax = max;
             RestLevel = shape.SolveLevel(UpLocal, _volume);
-            MaxGap = Math.Max(shape.SolveLevel(UpLocal, shape.VolumeBelow(UpLocal, max) - _volume) - min, 0.0);
             _hasCache = true;
             _cachedRotation = rotation;
             _cachedShapeKey = shape.Key;
@@ -157,24 +150,6 @@ namespace EnhancedFishtanks
         public double LiquidAbove(double level)
         {
             return level >= RestLevel ? 0.0 : Math.Max(VolumeBelow(RestLevel) - VolumeBelow(level), 0.0);
-        }
-
-        /// <summary>
-        /// Places the liquid with its underside <paramref name="gap"/> above the lowest point: the levels of its
-        /// underside and of its rest surface, with the container volume between them equal to the liquid's.
-        /// </summary>
-        public void Place(double gap, out double bottom, out double surface)
-        {
-            if (gap > 0.0)
-            {
-                bottom = LevelMin + gap;
-                surface = SolveLevel(VolumeBelow(bottom) + _volume);
-            }
-            else
-            {
-                bottom = LevelMin;
-                surface = RestLevel;
-            }
         }
 
         private void SetVolume(double volume)

@@ -82,7 +82,6 @@ namespace EnhancedFishtanks.Editor
 
                 EditorGUILayout.LabelField("Wave height (peak)", $"{slosh.PeakSurfaceRise * 1000f:F1} mm");
                 EditorGUILayout.LabelField("Room for waves", $"{slosh.Headroom * 1000f:F1} mm");
-                EditorGUILayout.LabelField("Lifted off the floor", $"{slosh.LiftGap * 1000f:F1} mm");
             }
         }
     }

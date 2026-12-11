@@ -438,10 +438,6 @@ MonoBehaviour:
   _kinematicViscosity: 0.000001
   _residualDampingRatio: 0.05
   _amplitudeDamping: 8
-  _verticalImperfection: 0.001
-  _verticalResponse: 0.1
-  _liftOff: 1
-  _landingSplash: 0.3
   _rotationCoupling: 0.5
   _maxSlopeDegrees: 20
 --- !u!114 &9117321595330108606

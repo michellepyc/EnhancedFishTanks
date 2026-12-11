@@ -90,24 +90,6 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
-        public void FloatingPlacement_KeepsTheVolume_UpToTheLargestGap()
-        {
-            var level = new LiquidLevel();
-            level.SetFill01(0.5f);
-            level.Update(Quaternion.Euler(10f, 0f, 20f), ContainerShape.Box(Half));
-            level.Place(0.0, out double bottom, out double surface);
-            Assert.AreEqual(level.LevelMin, bottom, 1e-12);
-            Assert.AreEqual(level.RestLevel, surface, 1e-12);
-
-            level.Place(0.05, out bottom, out surface);
-            Assert.AreEqual(level.Volume, level.VolumeBelow(surface) - level.VolumeBelow(bottom), 1e-9);
-
-            // Upright and half full, the liquid can float up by the other half of the height.
-            level.Update(Quaternion.identity, ContainerShape.Box(Half));
-            Assert.AreEqual(0.3, level.MaxGap, 1e-6);
-        }
-
-        [Test]
         public void EditingTheShape_KeepsAPouredVolume_ButRescalesAnAuthoredFill()
         {
             var level = new LiquidLevel();

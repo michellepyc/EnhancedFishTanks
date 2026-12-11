@@ -27,8 +27,6 @@ namespace EnhancedFishtanks.Liquid
         private static readonly int LatheProfile3Id = Shader.PropertyToID("_LatheProfile3");
         private static readonly int ModesXId = Shader.PropertyToID("_ModesX");
         private static readonly int ModesZId = Shader.PropertyToID("_ModesZ");
-        private static readonly int EvenModesId = Shader.PropertyToID("_EvenModes");
-        private static readonly int LiquidBottomId = Shader.PropertyToID("_LiquidBottom");
         private static readonly int RippleId = Shader.PropertyToID("_Ripple");
         private static readonly int SurfaceFrameId = Shader.PropertyToID("_SurfaceFrame");
         private static readonly int SurfaceCentreId = Shader.PropertyToID("_SurfaceCentre");
@@ -75,9 +73,8 @@ namespace EnhancedFishtanks.Liquid
         private Material _glassMaterial;
         private bool _hasLoggedInvalidValue;
 
-        // Cosmetic foam: the smoothed amount (0–1) and the decaying burst left by the last landings.
+        // Cosmetic foam: the smoothed amount (0–1).
         private float _foam;
-        private float _foamBurst;
 
         // The preset (and its edit revision) last copied into the materials, to re-apply only on change.
         private LiquidPreset _appliedPreset;
@@ -184,27 +181,6 @@ namespace EnhancedFishtanks.Liquid
         /// <summary>Current foam amount (0–1) sent to the shaders.</summary>
         public float FoamAmount => _foam;
 
-        private void OnEnable()
-        {
-            if (_slosh != null)
-            {
-                _slosh.Landed += HandleLanded;
-            }
-        }
-
-        private void OnDisable()
-        {
-            if (_slosh != null)
-            {
-                _slosh.Landed -= HandleLanded;
-            }
-        }
-
-        private void HandleLanded(LiquidSlosh slosh, float impactSpeed)
-        {
-            _foamBurst = Mathf.Clamp01(_foamBurst + LiquidEffectsMath.LandingFoam(impactSpeed));
-        }
-
         private void OnDestroy()
         {
             if (_surfaceMaterial != null)
@@ -238,9 +214,6 @@ namespace EnhancedFishtanks.Liquid
             Vector3 point;
             Vector4 modesX = Vector4.zero;
             Vector4 modesZ = Vector4.zero;
-            Vector4 evenModes = Vector4.zero;
-            // w = 0: the liquid rests on the floor and the shaders ignore the underside plane.
-            Vector4 liquidBottom = Vector4.zero;
             // The free surface's frame (axis X, half-widths) and centre; a flat IWaterSurface has no modes to place.
             Vector4 surfaceFrame = new Vector4(1f, 0f, 1f, 1f);
             Vector4 surfaceCentre = Vector4.zero;
@@ -252,12 +225,6 @@ namespace EnhancedFishtanks.Liquid
                 surfaceCentre = _slosh.SurfaceCentre;
                 modesX = _slosh.ModeAmplitudesX;
                 modesZ = _slosh.ModeAmplitudesZ;
-                evenModes = _slosh.EvenModeAmplitudes;
-                Vector3 bottom = _slosh.BottomPoint;
-                if (_slosh.LiftGap > 0f && MotionMath.IsFinite(bottom))
-                {
-                    liquidBottom = new Vector4(bottom.x, bottom.y, bottom.z, 1f);
-                }
             }
             else
             {
@@ -267,13 +234,12 @@ namespace EnhancedFishtanks.Liquid
                 point = plane.ClosestPointOnPlane(containerPosition);
             }
 
-            if (!MotionMath.IsFinite(modesX) || !MotionMath.IsFinite(modesZ) || !MotionMath.IsFinite(evenModes) ||
-                !MotionMath.IsFinite(surfaceFrame) || !MotionMath.IsFinite(surfaceCentre))
+            if (!MotionMath.IsFinite(modesX) || !MotionMath.IsFinite(modesZ) || !MotionMath.IsFinite(surfaceFrame) ||
+                !MotionMath.IsFinite(surfaceCentre))
             {
                 // A bad mode amplitude must never reach the GPU; draw the rest plane instead.
                 modesX = Vector4.zero;
                 modesZ = Vector4.zero;
-                evenModes = Vector4.zero;
                 surfaceFrame = new Vector4(1f, 0f, 1f, 1f);
                 surfaceCentre = Vector4.zero;
             }
@@ -321,10 +287,6 @@ namespace EnhancedFishtanks.Liquid
             Apply(_bodyMaterial, surfacePoint, surfaceNormal, worldToContainer, halfExtents, modesX, modesZ);
             ApplyContainerShape(_surfaceMaterial);
             ApplyContainerShape(_bodyMaterial);
-            _surfaceMaterial.SetVector(EvenModesId, evenModes);
-            _bodyMaterial.SetVector(EvenModesId, evenModes);
-            _surfaceMaterial.SetVector(LiquidBottomId, liquidBottom);
-            _bodyMaterial.SetVector(LiquidBottomId, liquidBottom);
 
             _surfaceMaterial.SetVector(SurfaceFrameId, surfaceFrame);
             _bodyMaterial.SetVector(SurfaceFrameId, surfaceFrame);
@@ -373,8 +335,7 @@ namespace EnhancedFishtanks.Liquid
         /// walls (m), z = thickness of the foam head and meniscus seen through the glass (m), w = the noise clock.
         /// </summary>
         /// <remarks>
-        /// Rises within <see cref="FoamAttackTime"/> towards <see cref="LiquidEffectsMath.FoamTarget"/> plus any
-        /// landing burst, and falls over the preset's foam lifetime.
+        /// Rises within <see cref="FoamAttackTime"/> towards <see cref="LiquidEffectsMath.FoamTarget"/> and falls over the preset's foam lifetime.
         /// </remarks>
         private Vector4 FoamUniform(float clock)
         {
@@ -387,15 +348,13 @@ namespace EnhancedFishtanks.Liquid
             if (deltaTime > 0f)
             {
                 float level = _motion != null ? LiquidEffectsMath.AgitationLevel(_motion.Agitation) : 0f;
-                _foamBurst *= Mathf.Exp(-deltaTime / lifetime);
-                float target = Mathf.Clamp01(LiquidEffectsMath.FoamTarget(restFoam, level) + _foamBurst);
+                float target = LiquidEffectsMath.FoamTarget(restFoam, level);
                 _foam = MotionMath.Envelope(_foam, target, deltaTime, FoamAttackTime, lifetime);
             }
 
-            if (!float.IsFinite(_foam) || !float.IsFinite(_foamBurst))
+            if (!float.IsFinite(_foam))
             {
                 _foam = 0f;
-                _foamBurst = 0f;
             }
 
             float halfWidth = _lathe != null ? _lathe.MaxRadius : Mathf.Min(_box.HalfExtents.x, _box.HalfExtents.z);

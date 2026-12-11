@@ -14,8 +14,6 @@ Shader "EnhancedFishtanks/LiquidBody"
         [HideInInspector] _BoxHalfExtents ("Box Half Extents", Vector) = (0.5, 0.3, 0.25, 0)
         [HideInInspector] _ModesX ("Slosh Modes X", Vector) = (0, 0, 0, 0)
         [HideInInspector] _ModesZ ("Slosh Modes Z", Vector) = (0, 0, 0, 0)
-        [HideInInspector] _EvenModes ("Slosh Even Modes", Vector) = (0, 0, 0, 0)
-        [HideInInspector] _LiquidBottom ("Liquid Bottom", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Ripple ("Ripples", Vector) = (0, 0, 0, 0)
         [HideInInspector] _SurfaceFrame ("Surface Frame", Vector) = (1, 0, 0.5, 0.5)
         [HideInInspector] _SurfaceCentre ("Surface Centre", Vector) = (0, 0, 0, 0)
@@ -75,55 +73,27 @@ Shader "EnhancedFishtanks/LiquidBody"
                 float3 rayWS = toFragment / max(fragmentDistance, 1e-6);
                 float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
                 float3 normalWS = normalize(input.normalWS);
-                // Foam just below the surface on this wall (the meniscus line and any foam head), before any jump to
-                // the underside of floating liquid.
+                // Foam just below the surface on this wall (the meniscus line and any foam head).
                 half wallFoam = WallFoam(fragmentWS) * _FoamColor.a;
 
-                // 2. Liquid floating off the floor: a wall point below its underside is in the air gap. The ray may
-                //    still enter the liquid through the underside further on; start there, lit as a downward face.
-                if (LiquidIsFloating())
-                {
-                    float gapDepth = -HeightAboveBottom(fragmentWS);
-                    if (gapDepth > 0.0)
-                    {
-                        if (rayWS.y <= 1e-5)
-                        {
-                            discard; // the ray never rises to the liquid
-                        }
-
-                        float entryDistance = gapDepth / rayWS.y;
-                        fragmentWS += rayWS * entryDistance;
-                        fragmentDistance += entryDistance;
-                        if (!ContainerContains(ToContainerPoint(fragmentWS)) || HeightAboveSurface(fragmentWS) > 0.0)
-                        {
-                            discard; // it leaves the container, or passes above the liquid, first
-                        }
-
-                        normalWS = float3(0.0, -1.0, 0.0);
-                        wallFoam = 0.0;
-                    }
-                }
-
-                // 3. Length of liquid behind this point along the view ray: the shortest of
+                // 2. Length of liquid behind this point along the view ray: the shortest of
                 //    - the distance to the far wall (the ray leaves the container),
                 //    - the distance to the nearest opaque object (fish, decorations, the room behind),
-                //    - the distance up to the surface, if the ray rises through it,
-                //    - the distance down to the underside of floating liquid, if the ray descends through it.
+                //    - the distance up to the surface, if the ray rises through it.
                 float thickness = ContainerExitDistance(ToContainerPoint(fragmentWS), ToContainerDirection(rayWS));
                 thickness = min(thickness, SceneDistanceAlongRay(screenUV, rayWS) - fragmentDistance);
                 thickness = min(thickness, DistanceToSurfaceFromBelow(fragmentWS, rayWS));
-                thickness = min(thickness, DistanceToBottomFromAbove(fragmentWS, rayWS));
 
-                // 4. Beer–Lambert opacity, lit colour and a fresnel rim towards the surface tint.
+                // 3. Beer–Lambert opacity, lit colour and a fresnel rim towards the surface tint.
                 half4 absorption = LiquidAbsorption(thickness);
                 half alpha = absorption.a * _WaterColor.a;
                 half fresnel = FresnelWeight(normalWS, -rayWS);
                 half3 color = lerp(LitWaterColor(normalWS) * absorption.rgb, _SurfaceColor.rgb, 0.5 * fresnel);
 
-                // 5. The meniscus line and foam head at the top of the wall.
+                // 4. The meniscus line and foam head at the top of the wall.
                 color = lerp(color, LitFoamColor(normalWS), wallFoam);
                 alpha = max(alpha, wallFoam);
-                // 6. Premultiplied, with the opaque background behind bent by refraction.
+                // 5. Premultiplied, with the opaque background behind bent by refraction.
                 return LiquidComposite(color, saturate(alpha), screenUV, normalWS, fragmentDistance, rayWS);
             }
             ENDHLSL
@@ -190,13 +160,8 @@ Shader "EnhancedFishtanks/LiquidBody"
                     discard;
                 }
 
-                // Only the part of the container holding liquid casts a shadow (not the air above it or the gap
-                // under floating liquid).
+                // Only the part of the container holding liquid casts a shadow (not the air above it).
                 clip(-HeightAboveSurface(input.positionWS));
-                if (LiquidIsFloating())
-                {
-                    clip(HeightAboveBottom(input.positionWS));
-                }
 
                 // Screen-door transparency: a texel casts shadow with probability equal to the liquid's opacity;
                 // soft-shadow filtering blends the pattern into a lighter shadow for clear liquids.

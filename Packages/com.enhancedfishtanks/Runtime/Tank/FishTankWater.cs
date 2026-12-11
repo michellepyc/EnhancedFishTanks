@@ -19,7 +19,7 @@ namespace EnhancedFishtanks.Tank
     /// It is a convenience layer over the frozen contract (<see cref="ITankVolume"/>, <see cref="IWaterSurface"/>):
     /// nothing here is needed to use the tank, and nothing in the contract changes. With a <see cref="LiquidSlosh"/>
     /// the depth follows the actual waves (<see cref="LiquidSlosh.SurfaceHeightOffset"/>) rather than only the mean
-    /// plane, and fish also stay above liquid that has lifted off the floor. Cosmetic ripples are not included.
+    /// plane. Cosmetic ripples are not included.
     /// </para>
     /// <para>
     /// The components behind it are exposed too (<see cref="Motion"/>, <see cref="Surface"/>, <see cref="Volume"/>,
@@ -142,12 +142,12 @@ namespace EnhancedFishtanks.Tank
             }
 
             Vector3 world = transform.TransformPoint(localPosition);
-            return WorldDepth(world) > margin && _volume.SignedDistanceToWall(world, out _) > 0f && AboveUnderside(world, 0f);
+            return WorldDepth(world) > margin && _volume.SignedDistanceToWall(world, out _) > 0f;
         }
 
         /// <summary>
-        /// Keeps a fish inside the water: at least <paramref name="margin"/> metres from every wall, below the surface
-        /// (plus the clearance), and above the underside of liquid that has lifted off the floor. Moves the position
+        /// Keeps a fish inside the water: at least <paramref name="margin"/> metres from every wall and below the
+        /// surface (plus the clearance). Moves the position
         /// back when needed and bounces the velocity off whatever it hit, like clamping to a bounding box. Both are in
         /// local space.
         /// </summary>
@@ -186,14 +186,6 @@ namespace EnhancedFishtanks.Tank
                 moved = true;
             }
 
-            // Liquid floating off the floor: stay above its underside, heading up.
-            if (!AboveUnderside(world, margin))
-            {
-                world.y = _slosh.BottomPoint.y + margin;
-                velocity.y = Mathf.Abs(velocity.y);
-                moved = true;
-            }
-
             if (moved)
             {
                 localPosition = transform.InverseTransformPoint(world);
@@ -205,8 +197,8 @@ namespace EnhancedFishtanks.Tank
 
         /// <summary>
         /// A soft steering push (local space) away from anything closer than <paramref name="edgeMargin"/>: the
-        /// nearest wall, the water surface, and the underside of floating liquid. Add it to the fish's velocity each
-        /// step; <paramref name="strength"/> is the push per step.
+        /// nearest wall and the water surface. Add it to the fish's velocity each step; <paramref name="strength"/> is
+        /// the push per step.
         /// </summary>
         public Vector3 AvoidanceSteering(Vector3 localPosition, float edgeMargin, float strength)
         {
@@ -225,11 +217,6 @@ namespace EnhancedFishtanks.Tank
             if (WorldDepth(world) < edgeMargin + _surfaceClearance)
             {
                 steer += Vector3.down * strength;
-            }
-
-            if (!AboveUnderside(world, edgeMargin))
-            {
-                steer += Vector3.up * strength;
             }
 
             return transform.InverseTransformDirection(steer);
@@ -253,7 +240,7 @@ namespace EnhancedFishtanks.Tank
             {
                 Vector3 world = _volume.RandomPointInside(margin, random);
                 float depth = WorldDepth(world);
-                if (depth > margin + _surfaceClearance && AboveUnderside(world, margin))
+                if (depth > margin + _surfaceClearance)
                 {
                     return transform.InverseTransformPoint(world);
                 }
@@ -283,7 +270,7 @@ namespace EnhancedFishtanks.Tank
 
             _volume = GetComponent<ITankVolume>();
             _surface = GetComponent<IWaterSurface>();
-            // Optional: the actual sloshing surface and lift-off; without it the mean plane is used.
+            // Optional: the actual sloshing surface; without it the mean plane is used.
             _slosh = GetComponent<LiquidSlosh>();
             _motion = GetComponent<ITankMotionSource>();
             _hasFound = true;
@@ -318,12 +305,6 @@ namespace EnhancedFishtanks.Tank
 
             // The actual surface: the level rest plane through the surface point plus the slosh waves there.
             return _slosh.SurfacePoint.y + _slosh.SurfaceHeightOffset(world) - world.y;
-        }
-
-        /// <summary>False only when liquid has lifted off the floor and the point is within the margin of its underside.</summary>
-        private bool AboveUnderside(Vector3 world, float margin)
-        {
-            return _slosh == null || _slosh.LiftGap <= 0f || world.y >= _slosh.BottomPoint.y + margin;
         }
 
         private void OnValidate()

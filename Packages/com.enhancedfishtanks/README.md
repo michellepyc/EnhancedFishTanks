@@ -96,6 +96,46 @@ fraction of the upright container.
 To pour by hand, lift a container with a left-drag and tilt it with the arrow keys or a right-drag. `TankDragController`
 limits the tilt to **Max Tilt Degrees** (50° by default, up to 150°); a bottle needs more than 90° to pour.
 
+## Code map
+
+Each frame runs in this order: whatever moves the tank (`TankDragController` or `ScriptedTankMotion`, −300) →
+`TankMotionState` measures it (−200) → `LiquidSlosh` moves the liquid (−100) → `LiquidRenderer` feeds the shaders
+(−50) → `LiquidPour` and fish scripts (default order 0).
+
+| Folder | Contents |
+|---|---|
+| `Runtime/Core` | The interfaces (`TankContracts.cs`, `ContainerOpening.cs`) and pure math, tested in EditMode |
+| `Runtime/Tank` | `TankMotionState`, `BoxTankVolume`, `LatheTankVolume`, `ScriptedTankMotion`, `FishTankWater` |
+| `Runtime/Liquid` | `LiquidSlosh`, `LiquidPour`, `LiquidRenderer`, `LiquidPreset` |
+| `Runtime/Containers` | Glass and liquid mesh generation (`BoxContainerMesh`, `LatheContainerMesh`, `LatheProfile`), stale-mesh check |
+| `Runtime/Input` | `TankDragController`, `DesktopInput` (demo controls) |
+| `Runtime/Shaders` | `LiquidSurface`, `LiquidBody` and `Glass` shaders |
+| `Editor` | Mesh baking, bake warnings, the `LiquidSlosh` inspector |
+
+The math in `Runtime/Core`, by topic:
+
+| Class | Topic |
+|---|---|
+| `SloshMath` | Shared constants, mode frequency ω² = g·k·tanh(kh), soft limits |
+| `BoxModes`, `CylinderModes` | Wave shapes, wavenumbers and forcing for a box and for a cup or bottle (Bessel functions) |
+| `SloshForcing` | Vertical acceleration (effective gravity, Faraday seed, vertical response) and rotation |
+| `SloshDamping` | Wall, bulk and large-amplitude damping |
+| `SloshIntegrator` | Stepping one mode (semi-implicit Euler, sub-stepped) |
+| `LiftOffMath` | Liquid leaving the floor and landing |
+| `FillMath`, `LiquidLevel`, `ContainerShape` | The level that keeps the volume in a tilted container |
+| `MotionMath` | Velocity, acceleration and smoothing from Transform poses |
+| `VolumeMath`, `LatheMath` | Distances to a box's or a lathe's walls |
+| `OpeningMath` | Rims, pour rate and streams entering openings |
+| `LiquidEffectsMath` | Agitation, ripples, foam and stream colour (cosmetic) |
+
+The liquid shaders share `LiquidCommon.hlsl` (material properties and vertex stage), which includes one file per
+topic: `LiquidContainer` (box or lathe inside test, ray exit distance), `LiquidWaves` (the sloshing surface),
+`LiquidFoam` and `LiquidOptics` (absorption, reflection, refraction).
+
+The code keeps short summaries and formulas; the reasoning, sources and approximations behind them are in
+[`Documentation~/Physics.md`](Documentation~/Physics.md), and comments point to its sections (for example
+`Physics.md §3` for damping).
+
 ## Assemblies
 
 | Assembly | Contents |
@@ -103,5 +143,3 @@ limits the tilt to **Max Tilt Degrees** (50° by default, up to 150°); a bottle
 | `EnhancedFishtanks.Runtime` | Interfaces, math, tank, liquid, container and input components |
 | `EnhancedFishtanks.Editor` | Inspectors and editor utilities |
 | `EnhancedFishtanks.Tests.EditMode` / `.PlayMode` | Unit and integration tests |
-
-Full documentation of components, customization and known limitations is added with version 1.0.0.

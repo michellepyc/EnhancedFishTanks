@@ -28,6 +28,11 @@ All notable changes to this package are documented in this file.
   vertical response) and liquid no longer lifts off the floor; `LiquidSlosh` drops its debug-only properties.
 - `TankDragController` ignores clicks while Shift is held, leaving Shift-clicks to other tools.
 
+### Fixed
+- Objects inside the liquid no longer show a halo and a doubled outline: the liquid draws the refracted background
+  itself and measures its thickness where that background is sampled; the demo URP asset no longer downsamples the
+  opaque texture.
+
 ## [0.1.0] - 2026-12-04
 ### Added
 - Package skeleton with runtime, editor and test assemblies.

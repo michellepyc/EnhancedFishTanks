@@ -78,10 +78,12 @@ Shader "EnhancedFishtanks/LiquidBody"
 
                 // 2. Length of liquid behind this point along the view ray: the shortest of
                 //    - the distance to the far wall (the ray leaves the container),
-                //    - the distance to the nearest opaque object (fish, decorations, the room behind),
+                //    - the distance to the nearest opaque object (fish, decorations, the room behind), where the
+                //      refracted background is sampled so the opacity matches what shows through,
                 //    - the distance up to the surface, if the ray rises through it.
+                float2 bentUV = RefractedScreenUV(screenUV, normalWS, fragmentDistance, rayWS);
                 float thickness = ContainerExitDistance(ToContainerPoint(fragmentWS), ToContainerDirection(rayWS));
-                thickness = min(thickness, SceneDistanceAlongRay(screenUV, rayWS) - fragmentDistance);
+                thickness = min(thickness, SceneDistanceAlongRay(bentUV, rayWS) - fragmentDistance);
                 thickness = min(thickness, DistanceToSurfaceFromBelow(fragmentWS, rayWS));
 
                 // 3. Beer–Lambert opacity, lit colour and a fresnel rim towards the surface tint.
@@ -93,8 +95,8 @@ Shader "EnhancedFishtanks/LiquidBody"
                 // 4. The meniscus line and foam head at the top of the wall.
                 color = lerp(color, LitFoamColor(normalWS), wallFoam);
                 alpha = max(alpha, wallFoam);
-                // 5. Premultiplied, with the opaque background behind bent by refraction.
-                return LiquidComposite(color, saturate(alpha), screenUV, normalWS, fragmentDistance, rayWS);
+                // 5. Over the opaque background behind, bent by refraction.
+                return LiquidComposite(color, saturate(alpha), bentUV);
             }
             ENDHLSL
         }

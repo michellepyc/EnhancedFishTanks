@@ -72,26 +72,24 @@ half3 LitWaterColor(float3 normalWS)
 // through a few centimetres, tuned by eye. Curved walls act as lenses; a sloshing surface wobbles what is beneath.
 #define LIQUID_REFRACTION_STRENGTH 0.035
 
-// Final premultiplied colour of a liquid fragment with colour c and opacity a, with the opaque background seen
-// through it bent by refraction. The straight background is already in the colour buffer (the blend keeps
-// dst·(1 − a)); this adds the difference between the bent and the straight background (both from the camera's
-// opaque texture), weighted by the light the liquid lets through. Transparent objects behind the liquid stay
-// visible, only the opaque scene bends. Where the bent sample lands on something in front of the liquid, the
-// straight background is kept (no "ghosts" of foreground objects).
-half4 LiquidComposite(half3 color, half alpha, float2 screenUV, float3 normalWS, float fragmentDistance,
-                      float3 rayWS)
+// Where the background seen through a liquid fragment is sampled: the screen point shifted by the view-space
+// normal. Where that lands on something in front of the liquid, the straight point is kept (no "ghosts" of
+// foreground objects). The liquid's thickness is measured here too, so its opacity matches the background it shows.
+float2 RefractedScreenUV(float2 screenUV, float3 normalWS, float fragmentDistance, float3 rayWS)
 {
     float3 normalVS = mul((float3x3)UNITY_MATRIX_V, normalWS);
     float2 bentUV = saturate(screenUV + normalVS.xy * LIQUID_REFRACTION_STRENGTH);
-    if (SceneDistanceAlongRay(bentUV, rayWS) < fragmentDistance)
-    {
-        bentUV = screenUV;
-    }
+    return SceneDistanceAlongRay(bentUV, rayWS) < fragmentDistance ? screenUV : bentUV;
+}
 
+// Final colour of a liquid fragment with colour c and opacity a: c over the opaque background seen through it, bent
+// by refraction (sampled from the camera's opaque texture, which must not be downsampled). It replaces what is behind
+// the liquid (alpha 1), so the straight view never shows through next to the bent one; transparent objects drawn
+// before the liquid are covered, but glass, streams and particles draw after it (Documentation~/Physics.md §11).
+half4 LiquidComposite(half3 color, half alpha, float2 bentUV)
+{
     half3 bent = (half3)SampleSceneColor(bentUV);
-    half3 straight = (half3)SampleSceneColor(screenUV);
-    half3 premultiplied = color * alpha + (bent - straight) * (1.0h - alpha);
-    return half4(max(premultiplied, 0.0h), alpha);
+    return half4(color * alpha + bent * (1.0h - alpha), 1.0h);
 }
 
 #endif // ENHANCED_FISHTANKS_LIQUID_OPTICS_INCLUDED

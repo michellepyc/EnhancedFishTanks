@@ -184,7 +184,11 @@ classic artifact of the plain back-face trick); it writes that depth so opaque o
   cola is red at the edges), darkened by the tint's alpha (a near-black core).
 - **Surface:** Schlick fresnel with F0 ≈ 0.02, the environment reflection, foam and the main light.
 - **Refraction:** the opaque background is sampled at a screen offset from the view-space normal, unless that sample
-  lands on something in front of the liquid. Only the opaque scene bends.
+  lands on something in front of the liquid. Only the opaque scene bends. The liquid replaces what is behind it with
+  that bent background, and measures its thickness at the same bent sample. Otherwise the straight view would show
+  through next to the bent one, and the opacity would keep the unbent outline of a fish while its colour moved: a
+  halo and a doubled image. The opaque texture must not be downsampled, or everything seen through the liquid is
+  blurred.
 - **Glass:** almost invisible looking straight through, more reflective at grazing angles; drawn after the liquid.
   The liquid writes no depth, so glass behind it is veiled by the liquid's opacity.
 - **SRP Batcher:** everything per-material is in one `UnityPerMaterial` buffer without arrays; each renderer gets its

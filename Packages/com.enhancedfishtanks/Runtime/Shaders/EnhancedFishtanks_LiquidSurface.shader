@@ -107,16 +107,17 @@ Shader "EnhancedFishtanks/LiquidSurface"
                 outputDepth = hitCS.z / hitCS.w;
 
                 // 5. Liquid below the surface along the ray, until the back face (where the ray leaves the convex
-                //    container) or the nearest opaque object, whichever comes first.
+                //    container) or the nearest opaque object at the refracted sample, whichever comes first.
                 float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
-                float thickness = min(backFaceDistance, SceneDistanceAlongRay(screenUV, rayWS)) - t;
+                normalWS = SurfaceNormalAt(hitWS);
+                float2 bentUV = RefractedScreenUV(screenUV, normalWS, t, rayWS);
+                float thickness = min(backFaceDistance, SceneDistanceAlongRay(bentUV, rayWS)) - t;
                 half4 absorption = LiquidAbsorption(thickness);
                 half bodyAlpha = absorption.a * _WaterColor.a;
 
                 // Surface tint grows towards grazing angles (fresnel); a Blinn-Phong highlight from the main light
                 // makes the surface readable. Both use the curved surface's own normal, so the highlight slides
                 // across the water as it sloshes.
-                normalWS = SurfaceNormalAt(hitWS);
                 float3 viewWS = -rayWS;
                 half fresnel = FresnelWeight(normalWS, viewWS);
                 half surfaceMix = saturate(_SurfaceColor.a * (0.35 + 0.65 * fresnel));
@@ -137,8 +138,8 @@ Shader "EnhancedFishtanks/LiquidSurface"
                 half foam = FoamCoverage(ToContainerPoint(hitWS)) * _FoamColor.a;
                 color = lerp(color, LitFoamColor(normalWS), foam);
                 alpha = max(alpha, foam);
-                // 8. Premultiplied, with what lies beneath the surface bent by it.
-                return LiquidComposite(color, alpha, screenUV, normalWS, t, rayWS);
+                // 8. Over what lies beneath the surface, bent by it.
+                return LiquidComposite(color, alpha, bentUV);
             }
             ENDHLSL
         }

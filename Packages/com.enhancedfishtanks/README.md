@@ -94,7 +94,8 @@ how much was actually added or removed), or read `LiquidVolume` and `MaximumVolu
 fraction of the upright container.
 
 To pour by hand, lift a container with a left-drag and tilt it with the arrow keys or a right-drag. `TankDragController`
-limits the tilt to **Max Tilt Degrees** (50° by default, up to 150°); a bottle needs more than 90° to pour.
+limits the tilt to **Max Tilt Degrees** (50° by default, up to 150°); a bottle needs more than 90° to pour. Clicks with
+Shift held are ignored, so other tools can use them.
 
 ## Code map
 

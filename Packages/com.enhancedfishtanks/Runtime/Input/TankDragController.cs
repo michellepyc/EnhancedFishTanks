@@ -237,6 +237,13 @@ namespace EnhancedFishtanks.Input
 
             bool leftPressed = DesktopInput.WasPressedThisFrame(PointerButton.Left);
             bool rightPressed = DesktopInput.WasPressedThisFrame(PointerButton.Right);
+            if (DesktopInput.IsShiftHeld)
+            {
+                // Shift-clicks belong to other tools (e.g. calling fish): they neither select, drag nor tilt.
+                leftPressed = false;
+                rightPressed = false;
+            }
+
             Vector3 grabPoint = default;
             if (leftPressed || rightPressed)
             {

@@ -26,6 +26,7 @@ All notable changes to this package are documented in this file.
   `LiquidCommon.hlsl`).
 - The slosh is limited to what the demos need: vertical shaking no longer moves the surface (no Faraday waves or
   vertical response) and liquid no longer lifts off the floor; `LiquidSlosh` drops its debug-only properties.
+- `TankDragController` ignores clicks while Shift is held, leaving Shift-clicks to other tools.
 
 ## [0.1.0] - 2026-12-04
 ### Added

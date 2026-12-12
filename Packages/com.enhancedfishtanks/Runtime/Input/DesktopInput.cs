@@ -79,6 +79,21 @@ namespace EnhancedFishtanks.Input
 #endif
         }
 
+        /// <summary>True while either Shift key is held.</summary>
+        public static bool IsShiftHeld
+        {
+            get
+            {
+#if ENABLE_INPUT_SYSTEM && EFT_INPUT_SYSTEM_PACKAGE
+                return Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+                return UnityEngine.Input.GetKey(KeyCode.LeftShift) || UnityEngine.Input.GetKey(KeyCode.RightShift);
+#else
+                return false;
+#endif
+            }
+        }
+
         /// <summary>
         /// True during the frame in which the letter key <paramref name="letter"/> (A–Z, either case) went down.
         /// Other characters always return false.

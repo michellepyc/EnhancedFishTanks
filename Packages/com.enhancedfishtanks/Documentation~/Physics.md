@@ -63,16 +63,15 @@ max|J₁| = 0.58187.
   so a jerk settles over about 3 s. The cap only stops runaway values in the shortest modes. APPROXIMATE: the bulk term
   is a weak-damping formula, and in this creeping regime it makes the decay about twice as slow as Lamb's exact
   g/(2νk).
-- **Levelling of very viscous liquids** (`SloshDamping.LevellingTime`; Lamb 1932, §349; Orchard 1962): once
-  viscosity dominates, a disturbed surface no longer oscillates but creeps back to level. In deep liquid the slow
-  decay rate is g/(2νk), so τ = 2νk/g. In a shallow layer (kh below about 1) the flow is a thin film and slower,
-  τ = 3ν/(g·h³·k²). `LiquidSlosh` takes the longer of the two along each axis, with k of the first mode: after a tilt
-  the surface first turns with the container, then its tilt angle relaxes to level as e^(−t/τ). This is shown as extra
+- **Levelling of very viscous liquids** (`SloshDamping.LevellingTime`, `ViscousLean`; Lamb 1932, §349; Orchard 1962):
+  once viscosity dominates, a disturbed surface no longer oscillates but creeps back to level. In deep liquid the slow
+  decay rate is g/(2νk), so τ = 2νk/g. In a shallow layer (kh below about 1) the flow is a thin film and slower, τ =
+  3ν/(g·h³·k²). `LiquidSlosh` takes the longer of the two along each axis, with k of the first mode: after a tilt the
+  surface first turns with the container, then its tilt angle relaxes to level as e^(−t/τ). This is shown as extra
   first-mode amplitude, which integrates to zero, so the volume is kept. The max slope does not limit it, only the room
-  to the top and the floor of the container does. Water and oil level within
-  microseconds (no visible effect). Thick honey (ν = 0.15 m²/s) in the demo bottle takes about 1.4 s. APPROXIMATE:
-  the lean has the first mode's shape (a cosine or Bessel bump) rather than being a plane, and the two limits are
-  joined by taking the larger.
+  to the top and the floor of the container does. Water and oil level within microseconds (no visible effect). Thick
+  honey (ν = 0.15 m²/s) in the demo bottle takes about 1.4 s. APPROXIMATE: the lean has the first mode's shape (a cosine
+  or Bessel bump) rather than being a plane, and the two limits are joined by taking the larger.
 
 ## 4. Rotation coupling (`SloshMath.RotationCoupling`)
 
@@ -113,9 +112,11 @@ after `TankMotionState` has measured the tank at −200:
    game-feel term for what the formulas omit (surface tension, the contact line), and the amplitude term for run-up
    and breaking. Big sloshes die within a swing or two, short waves faster than long ones, small sway lingers. A
    liquid too thick to slosh also leans with the container after a tilt and then flows level (§3).
-5. **Soft limits** on what is displayed (the simulated state is untouched): the slope bound Σ|βₘ|·max|ψₘ|·kₘ stays
-   below tan(max slope), and the rise bound Σ|βₘ|·max|ψₘ| stays below the room to the top and to the floor, so the
-   container never cuts the surface off. Every mode integrates to zero, so the shown surface keeps the volume.
+5. **Soft limits** on what is displayed (the simulated state is untouched): the slosh's slope bound Σ|βₘ|·max|ψₘ|·kₘ
+   stays below tan(max slope), and the rise bound Σ|βₘ|·max|ψₘ| of slosh and lean together stays below the room to
+   the top and to the floor, so the container never cuts the surface off. A thick liquid's lean is exempt from the
+   slope bound, so it can follow the container's tilt. Every mode integrates to zero, so the shown surface keeps the
+   volume.
 6. **Publish.** `SurfacePlane` is the least-squares mean plane; `SurfaceHeightOffset` gives the actual wavy surface
    (the same one the shaders draw, minus cosmetic ripples). Every tank owns its own state.
 

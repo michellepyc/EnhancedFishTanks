@@ -11,7 +11,8 @@ namespace EnhancedFishtanks.Liquid
     /// <remarks>
     /// Each frame (-100, after <see cref="TankMotionState"/> at -200): solve the volume-keeping rest level for the
     /// current tilt, find the free surface's frame, step the sloshing modes along its two axes from the tank's
-    /// motion, soft-limit what is shown so the surface stays inside the container, and publish the mean plane.
+    /// motion, let a liquid too thick to slosh lean with the container and flow level, soft-limit what is shown so
+    /// the surface stays inside the container, and publish the mean plane.
     /// What differs between a box and a cup or bottle lives in <see cref="SloshShape"/>; one axis of modes is a
     /// <see cref="SloshAxis"/>. <see cref="SurfaceHeightOffset"/> samples the full wavy surface.
     /// Walkthrough: Documentation~/Physics.md §6.
@@ -47,8 +48,9 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _rotationCoupling = 0.5f;
 
-        [Tooltip("Largest surface tilt, in degrees; slopes approach it smoothly and never exceed it. The surface is " +
-                 "also limited so it never leaves the container.")]
+        [Tooltip("Largest slosh tilt, in degrees; slopes approach it smoothly and never exceed it. A very thick " +
+                 "liquid's lean after a tilt is not limited by it. The surface is also limited so it never leaves " +
+                 "the container.")]
         [SerializeField]
         private float _maxSlopeDegrees = 20f;
 
@@ -401,10 +403,11 @@ namespace EnhancedFishtanks.Liquid
         }
 
         /// <summary>
-        /// Viscous levelling (Documentation~/Physics.md §3): a liquid too thick to slosh first turns with its
-        /// container, then flows level over <see cref="SloshDamping.LevellingTime"/> along each axis. Only the room
-        /// in the container limits the lean (step 5), not the max slope; it is shown as extra first-mode amplitude,
-        /// so the volume is kept. Water and oil level within microseconds, so for them the lean is zero.
+        /// Viscous levelling (<see cref="ViscousLean"/>, Documentation~/Physics.md §3): a liquid too thick to slosh
+        /// first turns with its container, then flows level over <see cref="SloshDamping.LevellingTime"/> along each
+        /// axis. Only the room in the container limits the lean (step 5), not the max slope; it is shown as extra
+        /// first-mode amplitude, so the volume is kept. Water and oil level within microseconds, so for them the
+        /// lean is zero.
         /// </summary>
         private void Lean(float deltaTime, Quaternion rotation, Vector3 axisX, Vector3 axisZ, float lengthX,
             float lengthZ, float viscosity)
@@ -415,31 +418,17 @@ namespace EnhancedFishtanks.Liquid
                 _hasLean = true;
             }
 
-            // The held normal, which turned with the container since last frame, as slopes against the level
-            // (n ∝ up − s_x·x̂_h − s_z·ẑ_h); a normal tipped past horizontal is caught by the 85° hold below.
+            // The held normal turned with the container since last frame; relax its slopes against the level. The
+            // headroom limit in step 5 keeps what is shown inside the container.
             Vector3 normal = rotation * _leanLocal;
-            float height = Mathf.Max(normal.y, 1e-3f);
-            float slopeX = -Vector3.Dot(normal, axisX) / height;
-            float slopeZ = -Vector3.Dot(normal, axisZ) / height;
-            // The lean angle decays towards level (decaying the slope instead would barely move a steep surface);
-            // beyond 85° it is held at 85°, a surface standing on end. The headroom limit in step 5 keeps what is
-            // shown inside the container.
-            float angleX = Mathf.Min(Mathf.Atan(Mathf.Abs(slopeX)), 85f * Mathf.Deg2Rad);
-            float angleZ = Mathf.Min(Mathf.Atan(Mathf.Abs(slopeZ)), 85f * Mathf.Deg2Rad);
-            if (deltaTime > 0f)
-            {
-                angleX *= Mathf.Exp(-deltaTime / Mathf.Max(LevellingTime(lengthX, viscosity), 1e-6f));
-                angleZ *= Mathf.Exp(-deltaTime / Mathf.Max(LevellingTime(lengthZ, viscosity), 1e-6f));
-            }
-
-            slopeX = Mathf.Sign(slopeX) * Mathf.Tan(angleX);
-            slopeZ = Mathf.Sign(slopeZ) * Mathf.Tan(angleZ);
+            float slopeX = ViscousLean.Relax(ViscousLean.Slope(normal, axisX), deltaTime,
+                LevellingTime(lengthX, viscosity));
+            float slopeZ = ViscousLean.Relax(ViscousLean.Slope(normal, axisZ), deltaTime,
+                LevellingTime(lengthZ, viscosity));
             _leanLocal = Quaternion.Inverse(rotation) * (Vector3.up - slopeX * axisX - slopeZ * axisZ).normalized;
 
-            float factorX = _shape.MeanSlopeFactor(lengthX, 0);
-            float factorZ = _shape.MeanSlopeFactor(lengthZ, 0);
-            _leanX = Mathf.Abs(factorX) > 1e-6f ? slopeX / factorX : 0f;
-            _leanZ = Mathf.Abs(factorZ) > 1e-6f ? slopeZ / factorZ : 0f;
+            _leanX = ViscousLean.Amplitude(slopeX, _shape.MeanSlopeFactor(lengthX, 0));
+            _leanZ = ViscousLean.Amplitude(slopeZ, _shape.MeanSlopeFactor(lengthZ, 0));
         }
 
         /// <summary>Levelling time constant (s) along an axis of this length.</summary>

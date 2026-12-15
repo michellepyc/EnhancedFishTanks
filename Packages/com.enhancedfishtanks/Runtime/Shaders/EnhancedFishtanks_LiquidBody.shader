@@ -81,9 +81,10 @@ Shader "EnhancedFishtanks/LiquidBody"
                 //    - the distance to the nearest opaque object (fish, decorations, the room behind), where the
                 //      refracted background is sampled so the opacity matches what shows through,
                 //    - the distance up to the surface, if the ray rises through it.
-                float2 bentUV = RefractedScreenUV(screenUV, normalWS, fragmentDistance, rayWS);
+                float sceneDistance;
+                float2 bentUV = RefractedScreenUV(screenUV, normalWS, fragmentDistance, rayWS, sceneDistance);
                 float thickness = ContainerExitDistance(ToContainerPoint(fragmentWS), ToContainerDirection(rayWS));
-                thickness = min(thickness, SceneDistanceAlongRay(bentUV, rayWS) - fragmentDistance);
+                thickness = min(thickness, sceneDistance - fragmentDistance);
                 thickness = min(thickness, DistanceToSurfaceFromBelow(fragmentWS, rayWS));
 
                 // 3. Beer–Lambert opacity, lit colour and a fresnel rim towards the surface tint.

@@ -23,8 +23,8 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private Color _surfaceColor = new Color(0.7f, 0.9f, 0.95f, 0.5f);
 
-        [Tooltip("Kinematic viscosity ν in m²/s: water ≈ 1e-6, oil ≈ 9e-5, thick honey ≈ 0.15. Thicker liquid sloshes " +
-                 "less; very thick liquid lags behind a tilt and creeps level.")]
+        [Tooltip("Kinematic viscosity ν in m²/s: water ≈ 1e-6, oil ≈ 9e-5, thick honey ≈ 0.15. Thicker liquid " +
+                 "sloshes less; very thick liquid lags behind a tilt and creeps level.")]
         [SerializeField]
         private float _kinematicViscosity = SloshMath.WaterKinematicViscosity;
 

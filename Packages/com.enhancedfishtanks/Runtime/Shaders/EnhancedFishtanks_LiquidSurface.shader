@@ -110,8 +110,9 @@ Shader "EnhancedFishtanks/LiquidSurface"
                 //    container) or the nearest opaque object at the refracted sample, whichever comes first.
                 float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
                 normalWS = SurfaceNormalAt(hitWS);
-                float2 bentUV = RefractedScreenUV(screenUV, normalWS, t, rayWS);
-                float thickness = min(backFaceDistance, SceneDistanceAlongRay(bentUV, rayWS)) - t;
+                float sceneDistance;
+                float2 bentUV = RefractedScreenUV(screenUV, normalWS, t, rayWS, sceneDistance);
+                float thickness = min(backFaceDistance, sceneDistance) - t;
                 half4 absorption = LiquidAbsorption(thickness);
                 half bodyAlpha = absorption.a * _WaterColor.a;
 

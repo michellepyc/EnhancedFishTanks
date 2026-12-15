@@ -74,12 +74,21 @@ half3 LitWaterColor(float3 normalWS)
 
 // Where the background seen through a liquid fragment is sampled: the screen point shifted by the view-space
 // normal. Where that lands on something in front of the liquid, the straight point is kept (no "ghosts" of
-// foreground objects). The liquid's thickness is measured here too, so its opacity matches the background it shows.
-float2 RefractedScreenUV(float2 screenUV, float3 normalWS, float fragmentDistance, float3 rayWS)
+// foreground objects). Also returns the distance along the ray to the opaque scene at that point, which the liquid's
+// thickness uses, so its opacity matches the background it shows (and the depth is read once, not twice).
+float2 RefractedScreenUV(float2 screenUV, float3 normalWS, float fragmentDistance, float3 rayWS,
+                         out float sceneDistance)
 {
     float3 normalVS = mul((float3x3)UNITY_MATRIX_V, normalWS);
     float2 bentUV = saturate(screenUV + normalVS.xy * LIQUID_REFRACTION_STRENGTH);
-    return SceneDistanceAlongRay(bentUV, rayWS) < fragmentDistance ? screenUV : bentUV;
+    sceneDistance = SceneDistanceAlongRay(bentUV, rayWS);
+    if (sceneDistance < fragmentDistance)
+    {
+        bentUV = screenUV;
+        sceneDistance = SceneDistanceAlongRay(screenUV, rayWS);
+    }
+
+    return bentUV;
 }
 
 // Final colour of a liquid fragment with colour c and opacity a: c over the opaque background seen through it, bent

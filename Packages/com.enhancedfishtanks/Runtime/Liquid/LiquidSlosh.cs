@@ -77,6 +77,13 @@ namespace EnhancedFishtanks.Liquid
             HalfZ = 0.5f
         };
 
+        // Viscous levelling: the surface normal a very thick liquid still holds, in the container's frame (so it
+        // turns with the container), and the first-mode amplitudes that show its lean this frame.
+        private Vector3 _leanLocal = Vector3.up;
+        private bool _hasLean;
+        private float _leanX;
+        private float _leanZ;
+
         /// <inheritdoc />
         public Plane SurfacePlane { get; private set; } = new Plane(Vector3.up, 0f);
 
@@ -229,6 +236,7 @@ namespace EnhancedFishtanks.Liquid
         {
             _axisX.Clear();
             _axisZ.Clear();
+            _hasLean = false;
             if (_shape != null)
             {
                 UpdateSurface(0f);
@@ -312,17 +320,20 @@ namespace EnhancedFishtanks.Liquid
             _shape.UpdateModes(_axisX, lengthX, lengthZ, _depth, viscosity);
             _shape.UpdateModes(_axisZ, lengthZ, lengthX, _depth, viscosity);
 
-            // 4. Step them with the tank's motion.
+            // 4. Step them with the tank's motion, and let a liquid too thick to slosh lag behind a tilt.
             if (deltaTime > 0f)
             {
                 Advance(deltaTime, rotation, axisX, axisZ, lengthX, lengthZ);
             }
 
+            Lean(deltaTime, rotation, axisX, axisZ, lengthX, lengthZ, viscosity);
+
             // 5. Soft limits on the displayed surface (the simulated state is left untouched):
-            // - steepness: the slope bound Σ|βₘ|·max|ψₘ|·kₘ over both axes stays below tan(_maxSlopeDegrees);
-            // - headroom: the rise bound Σ|βₘ|·max|ψₘ| stays below the gap from the fill level to the top and to
-            //   the floor, so the container never cuts the surface off.
-            float rise = 0f;
+            // - steepness: the slosh's slope bound Σ|βₘ|·max|ψₘ|·kₘ over both axes stays below tan(_maxSlopeDegrees);
+            //   a thick liquid's lean is exempt, so it can follow the container's tilt;
+            // - headroom: the rise bound Σ|βₘ|·max|ψₘ| of slosh and lean together stays below the gap from the fill
+            //   level to the top and to the floor, so the container never cuts the surface off.
+            float rise = (Mathf.Abs(_leanX) + Mathf.Abs(_leanZ)) * _shape.ShapeMaximum(0);
             float steepness = 0f;
             for (int i = 0; i < _axisX.Count; i++)
             {
@@ -334,8 +345,8 @@ namespace EnhancedFishtanks.Liquid
             }
 
             float headroom = (float)Math.Min(_liquid.LevelMax - _surfaceLevel, _surfaceLevel - _bottomLevel);
-            float scale = Mathf.Min(
-                SloshMath.SoftLimitScale(rise, Mathf.Max(headroom, 1e-4f)),
+            float roomScale = SloshMath.SoftLimitScale(rise, Mathf.Max(headroom, 1e-4f));
+            float sloshScale = Mathf.Min(roomScale,
                 SloshMath.SoftLimitScale(steepness, Mathf.Tan(_maxSlopeDegrees * Mathf.Deg2Rad)));
 
             // 6. Publish: the displayed amplitudes and the least-squares mean plane of the modal surface.
@@ -345,8 +356,9 @@ namespace EnhancedFishtanks.Liquid
             float slopeZ = 0f;
             for (int i = 0; i < _axisX.Count; i++)
             {
-                amplitudesX[i] = scale * _axisX.Amplitude(i);
-                amplitudesZ[i] = scale * _axisZ.Amplitude(i);
+                // The lean is the extra first-mode amplitude of a thick liquid.
+                amplitudesX[i] = sloshScale * _axisX.Amplitude(i) + (i == 0 ? roomScale * _leanX : 0f);
+                amplitudesZ[i] = sloshScale * _axisZ.Amplitude(i) + (i == 0 ? roomScale * _leanZ : 0f);
                 slopeX += amplitudesX[i] * _shape.MeanSlopeFactor(lengthX, i);
                 slopeZ += amplitudesZ[i] * _shape.MeanSlopeFactor(lengthZ, i);
             }
@@ -366,6 +378,7 @@ namespace EnhancedFishtanks.Liquid
                 // Rest state: level surface. The last valid point is kept if even the pose is invalid.
                 _axisX.Clear();
                 _axisZ.Clear();
+                _hasLean = false;
                 amplitudesX = Vector4.zero;
                 amplitudesZ = Vector4.zero;
                 normal = Vector3.up;
@@ -385,6 +398,54 @@ namespace EnhancedFishtanks.Liquid
             SurfacePoint = point;
             BottomPoint = bottomPoint;
             SurfacePlane = new Plane(normal, SurfacePoint);
+        }
+
+        /// <summary>
+        /// Viscous levelling (Documentation~/Physics.md §3): a liquid too thick to slosh first turns with its
+        /// container, then flows level over <see cref="SloshDamping.LevellingTime"/> along each axis. Only the room
+        /// in the container limits the lean (step 5), not the max slope; it is shown as extra first-mode amplitude,
+        /// so the volume is kept. Water and oil level within microseconds, so for them the lean is zero.
+        /// </summary>
+        private void Lean(float deltaTime, Quaternion rotation, Vector3 axisX, Vector3 axisZ, float lengthX,
+            float lengthZ, float viscosity)
+        {
+            if (!_hasLean)
+            {
+                _leanLocal = _liquid.UpLocal;
+                _hasLean = true;
+            }
+
+            // The held normal, which turned with the container since last frame, as slopes against the level
+            // (n ∝ up − s_x·x̂_h − s_z·ẑ_h); a normal tipped past horizontal is caught by the 85° hold below.
+            Vector3 normal = rotation * _leanLocal;
+            float height = Mathf.Max(normal.y, 1e-3f);
+            float slopeX = -Vector3.Dot(normal, axisX) / height;
+            float slopeZ = -Vector3.Dot(normal, axisZ) / height;
+            // The lean angle decays towards level (decaying the slope instead would barely move a steep surface);
+            // beyond 85° it is held at 85°, a surface standing on end. The headroom limit in step 5 keeps what is
+            // shown inside the container.
+            float angleX = Mathf.Min(Mathf.Atan(Mathf.Abs(slopeX)), 85f * Mathf.Deg2Rad);
+            float angleZ = Mathf.Min(Mathf.Atan(Mathf.Abs(slopeZ)), 85f * Mathf.Deg2Rad);
+            if (deltaTime > 0f)
+            {
+                angleX *= Mathf.Exp(-deltaTime / Mathf.Max(LevellingTime(lengthX, viscosity), 1e-6f));
+                angleZ *= Mathf.Exp(-deltaTime / Mathf.Max(LevellingTime(lengthZ, viscosity), 1e-6f));
+            }
+
+            slopeX = Mathf.Sign(slopeX) * Mathf.Tan(angleX);
+            slopeZ = Mathf.Sign(slopeZ) * Mathf.Tan(angleZ);
+            _leanLocal = Quaternion.Inverse(rotation) * (Vector3.up - slopeX * axisX - slopeZ * axisZ).normalized;
+
+            float factorX = _shape.MeanSlopeFactor(lengthX, 0);
+            float factorZ = _shape.MeanSlopeFactor(lengthZ, 0);
+            _leanX = Mathf.Abs(factorX) > 1e-6f ? slopeX / factorX : 0f;
+            _leanZ = Mathf.Abs(factorZ) > 1e-6f ? slopeZ / factorZ : 0f;
+        }
+
+        /// <summary>Levelling time constant (s) along an axis of this length.</summary>
+        private float LevellingTime(float length, float viscosity)
+        {
+            return SloshDamping.LevellingTime(viscosity, _shape.Wavenumber(length, 0), _depth);
         }
 
         /// <summary>Steps every mode over one frame from the tank's measured motion.</summary>
@@ -450,8 +511,8 @@ namespace EnhancedFishtanks.Liquid
             }
             // See ClampViscosity.
             _kinematicViscosity = ClampViscosity(_kinematicViscosity);
-            // A damping ratio is non-negative; past 2 more damping makes no visible difference.
-            _residualDampingRatio = Mathf.Clamp(_residualDampingRatio, 0f, SloshMath.MaximumDampingRatio);
+            // A game-feel damping ratio is non-negative; past 2 it would make water critically damped and dead.
+            _residualDampingRatio = Mathf.Clamp(_residualDampingRatio, 0f, 2f);
             // 0 is pure linear theory; beyond 50 even a small slosh would be killed in one swing.
             _amplitudeDamping = Mathf.Clamp(_amplitudeDamping, 0f, 50f);
             // 0 disables the heuristic; beyond 2 rotation would dominate translation unrealistically.

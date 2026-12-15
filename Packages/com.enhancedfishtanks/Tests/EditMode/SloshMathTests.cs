@@ -202,6 +202,64 @@ namespace EnhancedFishtanks.Tests
         }
 
         [Test]
+        public void HeavyDamping_CreepsBackSlowly_WithoutOvershoot()
+        {
+            // Thick honey's first bottle mode: ω ≈ 21.6 rad/s, ζ ≈ 30. The slow root ω(ζ − √(ζ² − 1)) ≈ ω/(2ζ) gives
+            // τ ≈ 2.8 s, so after 1 s about e^(−1/2.8) ≈ 70 % is left, and the amplitude never changes sign.
+            const float omega = 21.6f;
+            const float zeta = 30f;
+            var state = new SloshModeState { Amplitude = 0.01f };
+            float previous = state.Amplitude;
+            for (int i = 0; i < 60; i++)
+            {
+                SloshIntegrator.Step(ref state, omega, zeta, 0f, 1f / 60f);
+                Assert.That(state.Amplitude, Is.GreaterThan(0f), "overshot past level");
+                Assert.That(state.Amplitude, Is.LessThanOrEqualTo(previous + 1e-7f), "grew");
+                previous = state.Amplitude;
+            }
+
+            float slowRoot = omega * (zeta - Mathf.Sqrt(zeta * zeta - 1f));
+            Assert.AreEqual(0.01f * Mathf.Exp(-slowRoot), state.Amplitude, 0.0005f);
+
+            // Even far past the cap's use, a step stays finite and decays.
+            var stiff = new SloshModeState { Amplitude = 0.01f };
+            SloshIntegrator.Step(ref stiff, 200f, SloshMath.MaximumDampingRatio, 0f, 1f / 30f);
+            Assert.That(stiff.IsFinite && stiff.Amplitude > 0f && stiff.Amplitude <= 0.01f);
+        }
+
+        [Test]
+        public void LevellingTime_DeepLiquid_IsTwoNuKOverG()
+        {
+            // Thick honey in the demo bottle: ν = 0.15 m²/s, k = 1.84 / 0.04 m, 10 cm deep (kh ≈ 4.6, deep).
+            const float nu = 0.15f;
+            const float k = 1.84f / 0.04f;
+            Assert.AreEqual(2f * nu * k / SloshMath.Gravity, SloshDamping.LevellingTime(nu, k, 0.1f), 1e-4f);
+            Assert.AreEqual(1.41f, SloshDamping.LevellingTime(nu, k, 0.1f), 0.01f);
+        }
+
+        [Test]
+        public void LevellingTime_ShallowLayer_FollowsTheThinFilmLaw_AndIsSlower()
+        {
+            // A 2 cm layer under a 1 m wavelength-scale mode (kh ≈ 0.06): τ = 3ν/(g·h³·k²), far above 2νk/g.
+            const float nu = 0.15f;
+            const float k = Mathf.PI;
+            const float h = 0.02f;
+            float expected = 3f * nu / (SloshMath.Gravity * h * h * h * k * k);
+            Assert.AreEqual(expected, SloshDamping.LevellingTime(nu, k, h), 1e-3f * expected);
+            Assert.That(SloshDamping.LevellingTime(nu, k, h), Is.GreaterThan(2f * nu * k / SloshMath.Gravity));
+        }
+
+        [Test]
+        public void LevellingTime_WaterAndOil_AreInstant_AndThickerIsSlower()
+        {
+            const float k = 1.84f / 0.04f;
+            Assert.That(SloshDamping.LevellingTime(SloshMath.WaterKinematicViscosity, k, 0.1f), Is.LessThan(1e-4f));
+            Assert.That(SloshDamping.LevellingTime(9e-5f, k, 0.1f), Is.LessThan(1e-2f));
+            Assert.That(SloshDamping.LevellingTime(0.3f, k, 0.1f),
+                Is.EqualTo(2f * SloshDamping.LevellingTime(0.15f, k, 0.1f)).Within(1e-4f));
+        }
+
+        [Test]
         public void StephensDamping_ReachesDeepLiquidLimit()
         {
             // Deep liquid (h ≫ R): ζ → 0.83·√Re₁, Re₁ = ν / (g^½ R^(3/2)) (Dodge 2000, eq. 2.7b).

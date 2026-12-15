@@ -16,8 +16,9 @@ namespace EnhancedFishtanks
     }
 
     /// <summary>
-    /// Steps one mode, a damped driven oscillator β̈ = F − 2ζωβ̇ − ω²β, with semi-implicit Euler in sub-steps short
-    /// enough to be accurate and frame-rate independent. Details: Documentation~/Physics.md §5.
+    /// Steps one mode, a damped driven oscillator β̈ = F − 2ζωβ̇ − ω²β, with semi-implicit Euler (damping taken
+    /// implicitly, so any ζ is stable) in sub-steps short enough to be accurate and frame-rate independent.
+    /// Details: Documentation~/Physics.md §5.
     /// </summary>
     public static class SloshIntegrator
     {
@@ -54,8 +55,8 @@ namespace EnhancedFishtanks
             float rate = state.Rate;
             for (int i = 0; i < substeps; i++)
             {
-                float acceleration = forcing - damping * rate - omegaSquared * amplitude;
-                rate += acceleration * h;
+                // Damping on the new rate, solved for it: stable however thick the liquid.
+                rate = (rate + (forcing - omegaSquared * amplitude) * h) / (1f + damping * h);
                 amplitude += rate * h;
             }
 

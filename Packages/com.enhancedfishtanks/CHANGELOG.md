@@ -20,6 +20,8 @@ All notable changes to this package are documented in this file.
 - `Documentation~/Physics.md`: the models, sources and approximations behind the code.
 - `LiquidOverrides`: one container's own liquid colour and viscosity on top of a shared `LiquidPreset`, editable live
   while playing.
+- Viscous levelling: a liquid too thick to slosh (such as thick honey) leans with its container after a tilt and
+  flows level over a time set by its viscosity (`SloshDamping.LevellingTime`).
 
 ### Changed
 - The slosh math is split by topic into `SloshMath`, `BoxModes`, `CylinderModes`, `SloshDamping`,
@@ -29,6 +31,9 @@ All notable changes to this package are documented in this file.
 - The slosh is limited to what the demos need: vertical shaking no longer moves the surface (no Faraday waves or
   vertical response) and liquid no longer lifts off the floor; `LiquidSlosh` drops its debug-only properties.
 - `TankDragController` ignores clicks while Shift is held, leaving Shift-clicks to other tools.
+- Slosh damping is integrated implicitly and capped at ζ = 100 (was 2): very viscous liquids creep back over seconds
+  after a jerk instead of settling within a fraction of a second.
+- The demo Honey preset is thick honey (ν = 0.15 m²/s, was 2e-3), so it lags behind tilts, and has no foam.
 
 ### Fixed
 - Objects inside the liquid no longer show a halo and a doubled outline: the liquid draws the refracted background

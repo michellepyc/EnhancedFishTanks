@@ -58,7 +58,21 @@ max|J₁| = 0.58187.
 - **Large amplitude**: damping rises once waves get steep, run up the walls and break (Dodge 2000: noticeably
   nonlinear above a wall amplitude of about 10 % of the tank size; Bäuerlein & Avila 2021). Modelled as
   ζ = c·η_wall/L, the amplitude-dependent damping used in equivalent mechanical models. c is a tuning parameter.
-- The total is capped at `SloshMath.MaximumDampingRatio` = 2; more makes no visible difference.
+- The total is capped at `SloshMath.MaximumDampingRatio` = 100. Past ζ = 1 a mode no longer swings but creeps back,
+  its slow root taking about 2ζ/ω: thick honey (ν = 0.15 m²/s) in the demo bottle reaches ζ ≈ 30 in its first mode,
+  so a jerk settles over about 3 s. The cap only stops runaway values in the shortest modes. APPROXIMATE: the bulk term
+  is a weak-damping formula, and in this creeping regime it makes the decay about twice as slow as Lamb's exact
+  g/(2νk).
+- **Levelling of very viscous liquids** (`SloshDamping.LevellingTime`; Lamb 1932, §349; Orchard 1962): once
+  viscosity dominates, a disturbed surface no longer oscillates but creeps back to level. In deep liquid the slow
+  decay rate is g/(2νk), so τ = 2νk/g. In a shallow layer (kh below about 1) the flow is a thin film and slower,
+  τ = 3ν/(g·h³·k²). `LiquidSlosh` takes the longer of the two along each axis, with k of the first mode: after a tilt
+  the surface first turns with the container, then its tilt angle relaxes to level as e^(−t/τ). This is shown as extra
+  first-mode amplitude, which integrates to zero, so the volume is kept. The max slope does not limit it, only the room
+  to the top and the floor of the container does. Water and oil level within
+  microseconds (no visible effect). Thick honey (ν = 0.15 m²/s) in the demo bottle takes about 1.4 s. APPROXIMATE:
+  the lean has the first mode's shape (a cosine or Bessel bump) rather than being a plane, and the two limits are
+  joined by taking the larger.
 
 ## 4. Rotation coupling (`SloshMath.RotationCoupling`)
 
@@ -72,8 +86,10 @@ floor were left out to keep the model small.)
 
 ## 5. Integration (`SloshIntegrator`)
 
-Each mode is stepped with semi-implicit (symplectic) Euler: the rate first, then the amplitude with the new rate. It
-is stable for ωΔt < 2 and accurate at the ωΔt ≤ 0.1 used here (about 60 steps per period; a cup sloshes at
+Each mode is stepped with semi-implicit (symplectic) Euler: the rate first, then the amplitude with the new rate. The
+damping acts on the new rate and is solved for it (β̇ ← (β̇ + (F − ω²β)Δt)/(1 + 2ζωΔt)), so a heavily damped mode
+cannot overshoot or blow up whatever ζ is; for water's small ζ this is the same as the explicit step. It is stable for
+ωΔt < 2 and accurate at the ωΔt ≤ 0.1 used here (about 60 steps per period; a cup sloshes at
 ω ≈ 21 rad/s, a box tank's 7th mode at ≈ 14 rad/s). Sub-steps are at most min(1/240 s, 0.1/ω) and are chosen by
 time, not by frame, so the result does not depend on the frame rate.
 
@@ -95,7 +111,8 @@ after `TankMotionState` has measured the tank at −200:
 4. **Step.** Each axis is driven by the tank's exact per-frame change in velocity (no impulse lost, no filter lag)
    plus the rotation coupling of §4. Damping per mode: the physical viscous damping (§3), a small residual
    game-feel term for what the formulas omit (surface tension, the contact line), and the amplitude term for run-up
-   and breaking. Big sloshes die within a swing or two, short waves faster than long ones, small sway lingers.
+   and breaking. Big sloshes die within a swing or two, short waves faster than long ones, small sway lingers. A
+   liquid too thick to slosh also leans with the container after a tilt and then flows level (§3).
 5. **Soft limits** on what is displayed (the simulated state is untouched): the slope bound Σ|βₘ|·max|ψₘ|·kₘ stays
    below tan(max slope), and the rise bound Σ|βₘ|·max|ψₘ| stays below the room to the top and to the floor, so the
    container never cuts the surface off. Every mode integrates to zero, so the shown surface keeps the volume.
@@ -204,6 +221,7 @@ classic artifact of the plain back-face trick); it writes that depth so opaque o
 - Henderson, F. M. (1966). *Open Channel Flow*. Macmillan.
 - Keulegan, G. H. (1959). Energy dissipation in standing waves in rectangular basins. *J. Fluid Mech.* 6.
 - Lamb, H. (1932). *Hydrodynamics*, 6th ed.
+- Orchard, S. E. (1962). On surface levelling in viscous liquids and gels. *Applied Scientific Research A* 11.
 - Press, W. H. et al. (1992). *Numerical Recipes in C*, 2nd ed.
 - Stephens, D. G., Leonard, H. W. & Perry, T. W. (1962). Investigation of the damping of liquids in right-circular
   cylindrical tanks. NASA TN D-1367.

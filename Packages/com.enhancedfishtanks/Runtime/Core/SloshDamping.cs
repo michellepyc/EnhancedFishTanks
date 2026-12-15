@@ -4,7 +4,8 @@ namespace EnhancedFishtanks
 {
     /// <summary>
     /// Damping ratios of the sloshing modes: the boundary layer on the walls (box or cylinder), viscosity in the
-    /// bulk of the liquid, and the extra loss of large, breaking waves. Sources: Documentation~/Physics.md §3.
+    /// bulk of the liquid, and the extra loss of large, breaking waves; and how slowly a very viscous liquid levels.
+    /// Sources: Documentation~/Physics.md §3.
     /// </summary>
     public static class SloshDamping
     {
@@ -50,6 +51,24 @@ namespace EnhancedFishtanks
         {
             return 2f * Mathf.Max(kinematicViscosity, 0f) * wavenumber * wavenumber /
                    Mathf.Max(naturalFrequency, 1e-3f);
+        }
+
+        /// <summary>
+        /// Time constant (s) over which a liquid too viscous to slosh flows level again after its container tilts:
+        /// τ = 2νk/g in deep liquid (Lamb 1932, §349), or the longer τ = 3ν/(g·h³·k²) of a shallow layer (Orchard
+        /// 1962). Water and oil level within microseconds, thick honey in a bottle in about a second.
+        /// </summary>
+        /// <param name="kinematicViscosity">ν (m²/s).</param>
+        /// <param name="wavenumber">k of the first mode along the axis (rad/m).</param>
+        /// <param name="depth">Liquid depth, h (m).</param>
+        public static float LevellingTime(float kinematicViscosity, float wavenumber, float depth)
+        {
+            float nu = Mathf.Max(kinematicViscosity, 0f);
+            float k = Mathf.Max(wavenumber, 1e-4f);
+            float h = Mathf.Max(depth, SloshMath.MinimumDepth);
+            float deep = 2f * nu * k / SloshMath.Gravity;
+            float shallow = 3f * nu / (SloshMath.Gravity * h * h * h * k * k);
+            return Mathf.Max(deep, shallow);
         }
 
         /// <summary>

@@ -18,8 +18,11 @@ namespace EnhancedFishtanks
         /// <summary>Shallowest fill depth used in the frequency formulas (m); below it they degenerate to zero.</summary>
         public const float MinimumDepth = 0.005f;
 
-        /// <summary>Largest allowed damping ratio; beyond 2 more damping makes no visible difference.</summary>
-        public const float MaximumDampingRatio = 2f;
+        /// <summary>
+        /// Largest damping ratio a mode is given. Thick honey's first mode in a bottle reaches about 30 (it creeps back
+        /// over seconds instead of swinging); the cap only stops runaway values for its shortest modes.
+        /// </summary>
+        public const float MaximumDampingRatio = 100f;
 
         /// <summary>
         /// Antisymmetric modes simulated per horizontal axis (box: m = 1, 3, 5, 7). Four capture 99.99 % of the

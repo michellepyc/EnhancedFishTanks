@@ -226,6 +226,78 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
+        public IEnumerator ThickLiquid_LeansWithAQuickTilt_ThenFlowsLevel()
+        {
+            // ν = 0.5 m²/s in the 1 m tank, 0.48 m deep (k = π/m, kh ≈ 1.5): τ = 2νk/g ≈ 0.32 s.
+            (LiquidSlosh slosh, ScriptedTankMotion motion) = CreateTank(Vector3.zero, 0.5f);
+            motion.enabled = false;
+            float previousCapture = Time.captureDeltaTime;
+            Time.captureDeltaTime = 1f / 240f;
+            try
+            {
+                yield return null;
+                float volume = slosh.LiquidVolume;
+
+                // Rolled 10° within 25 ms: far quicker than τ, so the surface is carried round with the tank.
+                for (int i = 1; i <= 6; i++)
+                {
+                    slosh.transform.rotation = Quaternion.Euler(0f, 0f, 10f * i / 6f);
+                    yield return null;
+                }
+
+                Assert.That(Vector3.Angle(Vector3.up, slosh.SurfaceNormal), Is.GreaterThan(5f),
+                    "the thick liquid should lean with the tank");
+
+                // The lean flows level within 6τ ≈ 2 s; the slosh the tilt started creeps back too (ζ ≈ 2.6, about 1 s).
+                float start = Time.time;
+                while (Time.time - start < 3f)
+                {
+                    yield return null;
+                }
+
+                Assert.That(Vector3.Angle(Vector3.up, slosh.SurfaceNormal), Is.LessThan(0.5f), "not level after 3 s");
+                Assert.AreEqual(volume, slosh.LiquidVolume, 1e-6f);
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCapture;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator SteadyTilt_ThickLiquidLagsBehind_WaterStaysLevel()
+        {
+            // Both rolled steadily at 10°/s for 1 s. Water levels within microseconds and a steady roll drives no
+            // slosh; the thick liquid (τ ≈ 0.32 s, see above) trails the tilt by about rate·τ ≈ 3°.
+            (LiquidSlosh water, ScriptedTankMotion waterMotion) =
+                CreateTank(new Vector3(-3f, 0f, 0f), SloshMath.WaterKinematicViscosity);
+            (LiquidSlosh thick, ScriptedTankMotion thickMotion) = CreateTank(new Vector3(3f, 0f, 0f), 0.5f);
+            waterMotion.enabled = false;
+            thickMotion.enabled = false;
+            float previousCapture = Time.captureDeltaTime;
+            Time.captureDeltaTime = 1f / 240f;
+            try
+            {
+                yield return null;
+                float start = Time.time;
+                while (Time.time - start < 1f)
+                {
+                    Quaternion roll = Quaternion.Euler(0f, 0f, 10f * (Time.time - start));
+                    water.transform.rotation = roll;
+                    thick.transform.rotation = roll;
+                    yield return null;
+                }
+
+                Assert.That(Vector3.Angle(Vector3.up, water.SurfaceNormal), Is.LessThan(0.5f), "water lagged");
+                Assert.That(Vector3.Angle(Vector3.up, thick.SurfaceNormal), Is.GreaterThan(1.5f), "no viscous lag");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCapture;
+            }
+        }
+
+        [UnityTest]
         public IEnumerator MotionReset_ResetsSlosh()
         {
             (LiquidSlosh slosh, ScriptedTankMotion motion) =

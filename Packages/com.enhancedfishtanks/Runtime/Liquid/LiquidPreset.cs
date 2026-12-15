@@ -7,7 +7,8 @@ namespace EnhancedFishtanks.Liquid
     /// </summary>
     /// <remarks>
     /// Assign it to a tank's <see cref="LiquidSlosh"/>; swapping the asset turns water into oil or honey. Typical
-    /// kinematic viscosities (APPROXIMATE): water 1.0e-6, vegetable oil about 9e-5, honey about 2e-3 m²/s.
+    /// kinematic viscosities (APPROXIMATE): water 1.0e-6, vegetable oil about 9e-5, runny honey about 2e-3, thick
+    /// (cold or set) honey about 0.15 m²/s. Above about 0.01 a liquid no longer sloshes but lags behind a tilt.
     /// </remarks>
     [CreateAssetMenu(fileName = "LiquidPreset", menuName = "Enhanced Fishtanks/Liquid Preset")]
     public sealed class LiquidPreset : ScriptableObject

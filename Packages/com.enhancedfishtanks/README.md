@@ -67,6 +67,8 @@ Sizes are in metres: the default tank is 1.0 × 0.6 × 0.5 m, the bottle 25 cm t
   next to the prefab.
 - New liquids: **Create › Enhanced Fishtanks › Liquid Preset** (colour, viscosity, foam), then assign it on
   **Liquid Slosh**. New cup or bottle shapes: **Create › Enhanced Fishtanks › Lathe Profile**.
+- One container's own colour and viscosity: add **Liquid Overrides** next to its **Liquid Slosh**. It starts from the
+  preset's values, can be changed live in play mode, and leaves the shared preset asset untouched.
 
 ## Open faces and pouring
 
@@ -107,7 +109,7 @@ Each frame runs in this order: whatever moves the tank (`TankDragController` or 
 |---|---|
 | `Runtime/Core` | The interfaces (`TankContracts.cs`, `ContainerOpening.cs`) and pure math, tested in EditMode |
 | `Runtime/Tank` | `TankMotionState`, `BoxTankVolume`, `LatheTankVolume`, `ScriptedTankMotion`, `FishTankWater` |
-| `Runtime/Liquid` | `LiquidSlosh` (with `SloshShape`: box or cup/bottle), `LiquidPour`, `LiquidRenderer`, `LiquidPreset` |
+| `Runtime/Liquid` | `LiquidSlosh` (with `SloshShape`: box or cup/bottle), `LiquidPour`, `LiquidRenderer`, `LiquidPreset`, `LiquidOverrides` |
 | `Runtime/Containers` | Glass and liquid mesh generation (`BoxContainerMesh`, `LatheContainerMesh`, `LatheProfile`), stale-mesh check |
 | `Runtime/Input` | `TankDragController`, `DesktopInput` (demo controls) |
 | `Runtime/Shaders` | `LiquidSurface`, `LiquidBody` and `Glass` shaders |

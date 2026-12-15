@@ -18,6 +18,8 @@ All notable changes to this package are documented in this file.
   to the motion, surface, walls and amount of liquid.
 - Editor: mesh baking with out-of-date warnings, and a `LiquidSlosh` inspector with fill buttons and a live readout.
 - `Documentation~/Physics.md`: the models, sources and approximations behind the code.
+- `LiquidOverrides`: one container's own liquid colour and viscosity on top of a shared `LiquidPreset`, editable live
+  while playing.
 
 ### Changed
 - The slosh math is split by topic into `SloshMath`, `BoxModes`, `CylinderModes`, `SloshDamping`,

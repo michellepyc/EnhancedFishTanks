@@ -99,6 +99,19 @@ namespace EnhancedFishtanks.Liquid
         /// </summary>
         public int Revision { get; private set; }
 
+        /// <summary>
+        /// Sets the colours and viscosity while the game runs, clamped as in the Inspector. Meant for a per-container
+        /// copy (see <see cref="LiquidOverrides"/>), not a shared asset; renderers pick the change up through
+        /// <see cref="Revision"/>.
+        /// </summary>
+        public void SetColorsAndViscosity(Color waterColor, Color surfaceColor, float kinematicViscosity)
+        {
+            _waterColor = waterColor;
+            _surfaceColor = surfaceColor;
+            _kinematicViscosity = kinematicViscosity;
+            OnValidate();
+        }
+
         private void OnValidate()
         {
             // Must be positive (zero viscosity would mean no damping at all); 1 m²/s is far beyond any pourable

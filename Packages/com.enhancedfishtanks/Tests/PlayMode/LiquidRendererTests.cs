@@ -253,6 +253,59 @@ namespace EnhancedFishtanks.Tests
             Assert.That(darkVeil.y, Is.GreaterThan(waterVeil.y));
         }
 
+        [UnityTest]
+        public IEnumerator Overrides_GiveOneContainerItsOwnColourAndViscosity_AndLeaveThePresetAlone()
+        {
+            var preset = ScriptableObject.CreateInstance<LiquidPreset>();
+            _created.Add(preset);
+            SetPrivate(preset, "_waterColor", new Color(0.9f, 0.1f, 0.1f, 0.9f));
+            LiquidRenderer plain = CreateTank(new Vector3(-2f, 0f, 0f), Quaternion.identity, 0.5f, preset: preset);
+            LiquidRenderer tinted = CreateTank(new Vector3(2f, 0f, 0f), Quaternion.identity, 0.5f, preset: preset);
+            var slosh = tinted.GetComponentInParent<LiquidSlosh>();
+            var overrides = slosh.gameObject.AddComponent<LiquidOverrides>();
+            overrides.WaterColor = new Color(0.1f, 0.8f, 0.2f, 0.7f);
+            overrides.KinematicViscosity = 2e-3f;
+            yield return null;
+            yield return null;
+
+            AssertColor(new Color(0.1f, 0.8f, 0.2f, 0.7f), tinted.BodyMaterial.GetColor("_WaterColor"));
+            Assert.AreEqual(2e-3f, slosh.KinematicViscosity, 1e-9f);
+            // The other container and the shared asset keep the preset's values.
+            AssertColor(new Color(0.9f, 0.1f, 0.1f, 0.9f), plain.BodyMaterial.GetColor("_WaterColor"));
+            AssertColor(new Color(0.9f, 0.1f, 0.1f, 0.9f), preset.WaterColor);
+            Assert.AreEqual(SloshMath.WaterKinematicViscosity, preset.KinematicViscosity, 1e-12f);
+        }
+
+        [UnityTest]
+        public IEnumerator Overrides_ChangedWhilePlaying_ReachTheMaterial_AndDisablingRestoresThePreset()
+        {
+            var preset = ScriptableObject.CreateInstance<LiquidPreset>();
+            _created.Add(preset);
+            SetPrivate(preset, "_waterColor", new Color(0.9f, 0.1f, 0.1f, 0.9f));
+            LiquidRenderer renderer = CreateTank(Vector3.zero, Quaternion.identity, 0.5f, preset: preset);
+            var slosh = renderer.GetComponentInParent<LiquidSlosh>();
+            var overrides = slosh.gameObject.AddComponent<LiquidOverrides>();
+            yield return null;
+
+            overrides.WaterColor = new Color(0.2f, 0.3f, 0.9f, 0.6f);
+            yield return null;
+            AssertColor(new Color(0.2f, 0.3f, 0.9f, 0.6f), renderer.BodyMaterial.GetColor("_WaterColor"));
+
+            overrides.enabled = false;
+            Assert.AreSame(preset, slosh.Preset);
+            yield return null;
+            AssertColor(new Color(0.9f, 0.1f, 0.1f, 0.9f), renderer.BodyMaterial.GetColor("_WaterColor"));
+        }
+
+        private static void AssertColor(Color expected, Color actual)
+        {
+            // Materials round-trip colours through their own storage: compare per channel with a tolerance.
+            Assert.AreEqual(expected.r, actual.r, 1e-3f, "r");
+            Assert.AreEqual(expected.g, actual.g, 1e-3f, "g");
+            Assert.AreEqual(expected.b, actual.b, 1e-3f, "b");
+            Assert.AreEqual(expected.a, actual.a, 1e-3f, "a");
+        }
+
         private LiquidRenderer CreateTank(Vector3 position, Quaternion rotation, float fill,
             Material surfaceMaterial = null, Material bodyMaterial = null, LiquidPreset preset = null,
             Material glass = null)

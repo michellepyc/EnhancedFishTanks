@@ -67,6 +67,23 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
+        public IEnumerator KeepInside_WithTooLittleLiquid_KeepsTheFishInsideTheWalls()
+        {
+            FishTankWater water = CreateTank(Quaternion.identity);
+            water.FillLevel01 = 0.01f; // 6 mm of water in the 0.6 m tall tank: too shallow for a 2 cm margin
+            yield return null;
+            yield return null;
+
+            Vector3 position = new Vector3(0.1f, -0.25f, 0f);
+            Vector3 velocity = Vector3.up;
+            water.KeepInside(ref position, ref velocity, 0.02f);
+
+            Vector3 world = water.transform.TransformPoint(position);
+            Assert.That(water.Volume.SignedDistanceToWall(world, out _), Is.GreaterThanOrEqualTo(0.02f - 1e-4f),
+                "the surface pushed the fish out through the floor");
+        }
+
+        [UnityTest]
         public IEnumerator AvoidanceSteering_PushesAwayFromTheNearestBoundary()
         {
             FishTankWater water = CreateTank(Quaternion.identity);

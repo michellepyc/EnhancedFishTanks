@@ -36,6 +36,8 @@ All notable changes to this package are documented in this file.
 - The demo Honey preset is thick honey (ν = 0.15 m²/s, was 2e-3), so it lags behind tilts, and has no foam.
 
 ### Fixed
+- `FishTankWater.KeepInside` no longer pushes a fish out through the floor when there is too little liquid to keep it
+  under the surface; the walls take priority.
 - Objects inside the liquid no longer show a halo and a doubled outline: the liquid draws the refracted background
   itself and measures its thickness where that background is sampled; the demo URP asset no longer downsamples the
   opaque texture.

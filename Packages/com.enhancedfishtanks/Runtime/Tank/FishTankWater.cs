@@ -149,7 +149,7 @@ namespace EnhancedFishtanks.Tank
         /// Keeps a fish inside the water: at least <paramref name="margin"/> metres from every wall and below the
         /// surface (plus the clearance). Moves the position
         /// back when needed and bounces the velocity off whatever it hit, like clamping to a bounding box. Both are in
-        /// local space.
+        /// local space. With too little liquid for both, the walls win.
         /// </summary>
         /// <returns>True if the fish had to be moved.</returns>
         public bool KeepInside(ref Vector3 localPosition, ref Vector3 localVelocity, float margin)
@@ -184,6 +184,13 @@ namespace EnhancedFishtanks.Tank
                 world.y -= required - depth;
                 velocity.y = -Mathf.Abs(velocity.y);
                 moved = true;
+
+                // The walls win: with too little liquid to hold the fish under, it rests against the glass rather
+                // than being pushed out through it.
+                if (_volume.SignedDistanceToWall(world, out _) < margin)
+                {
+                    world = _volume.ClosestPointInside(world, margin);
+                }
             }
 
             if (moved)

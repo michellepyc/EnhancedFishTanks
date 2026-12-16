@@ -15,7 +15,7 @@ namespace EnhancedFishtanks.Liquid
     /// the surface stays inside the container, and publish the mean plane.
     /// What differs between a box and a cup or bottle lives in <see cref="SloshShape"/>; one axis of modes is a
     /// <see cref="SloshAxis"/>. <see cref="SurfaceHeightOffset"/> samples the full wavy surface.
-    /// Walkthrough: Documentation~/Physics.md §6.
+    /// Walkthrough: Physics.md §6.
     /// </remarks>
     [DefaultExecutionOrder(-100)]
     [DisallowMultipleComponent]
@@ -331,11 +331,23 @@ namespace EnhancedFishtanks.Liquid
 
             Lean(deltaTime, rotation, axisX, axisZ, lengthX, lengthZ, viscosity);
 
-            // 5. Soft limits on the displayed surface (the simulated state is left untouched):
-            // - steepness: the slosh's slope bound Σ|βₘ|·max|ψₘ|·kₘ over both axes stays below tan(_maxSlopeDegrees);
-            //   a thick liquid's lean is exempt, so it can follow the container's tilt;
-            // - headroom: the rise bound Σ|βₘ|·max|ψₘ| of slosh and lean together stays below the gap from the fill
-            //   level to the top and to the floor, so the container never cuts the surface off.
+            // 5. Soft limits on the displayed surface (the simulated state is left untouched).
+            SoftLimits(lengthX, lengthZ, out float roomScale, out float sloshScale);
+
+            // 6. Publish the displayed surface.
+            Publish(point, bottomPoint, axisX, axisZ, lengthX, lengthZ, roomScale, sloshScale);
+        }
+
+        /// <summary>
+        /// Step 5, soft limits on the displayed surface (the simulated state is left untouched). Steepness: the
+        /// slosh's slope bound Σ|βₘ|·max|ψₘ|·kₘ over both axes stays below tan(_maxSlopeDegrees); a thick liquid's
+        /// lean is exempt, so it can follow the container's tilt. Headroom: the rise bound Σ|βₘ|·max|ψₘ| of slosh and
+        /// lean together stays below the gap from the fill level to the top and to the floor, so the container never
+        /// cuts the surface off. <paramref name="roomScale"/> applies to slosh and lean, <paramref name="sloshScale"/>
+        /// to the slosh alone.
+        /// </summary>
+        private void SoftLimits(float lengthX, float lengthZ, out float roomScale, out float sloshScale)
+        {
             float rise = (Mathf.Abs(_leanX) + Mathf.Abs(_leanZ)) * _shape.ShapeMaximum(0);
             float steepness = 0f;
             for (int i = 0; i < _axisX.Count; i++)
@@ -348,11 +360,18 @@ namespace EnhancedFishtanks.Liquid
             }
 
             float headroom = (float)Math.Min(_liquid.LevelMax - _surfaceLevel, _surfaceLevel - _bottomLevel);
-            float roomScale = SloshMath.SoftLimitScale(rise, Mathf.Max(headroom, 1e-4f));
-            float sloshScale = Mathf.Min(roomScale,
+            roomScale = SloshMath.SoftLimitScale(rise, Mathf.Max(headroom, 1e-4f));
+            sloshScale = Mathf.Min(roomScale,
                 SloshMath.SoftLimitScale(steepness, Mathf.Tan(_maxSlopeDegrees * Mathf.Deg2Rad)));
+        }
 
-            // 6. Publish: the displayed amplitudes and the least-squares mean plane of the modal surface.
+        /// <summary>
+        /// Step 6, publish: the displayed amplitudes and the least-squares mean plane of the modal surface. A
+        /// non-finite result resets the slosh to a level surface instead.
+        /// </summary>
+        private void Publish(Vector3 point, Vector3 bottomPoint, Vector3 axisX, Vector3 axisZ, float lengthX,
+            float lengthZ, float roomScale, float sloshScale)
+        {
             Vector4 amplitudesX = Vector4.zero;
             Vector4 amplitudesZ = Vector4.zero;
             float slopeX = 0f;
@@ -404,7 +423,7 @@ namespace EnhancedFishtanks.Liquid
         }
 
         /// <summary>
-        /// Viscous levelling (<see cref="ViscousLean"/>, Documentation~/Physics.md §3): a liquid too thick to slosh
+        /// Viscous levelling (<see cref="ViscousLean"/>, Physics.md §3): a liquid too thick to slosh
         /// first turns with its container, then flows level over <see cref="SloshDamping.LevellingTime"/> along each
         /// axis. Only the room in the container limits the lean (step 5), not the max slope; it is shown as extra
         /// first-mode amplitude, so the volume is kept. Water and oil level within microseconds, so for them the

@@ -42,7 +42,7 @@ float SceneDistanceAlongRay(float2 screenUV, float3 rayDirectionWS)
 
 // Beer–Lambert absorption per colour channel over a path of length d: T = exp(−σ·tint·d).
 // rgb: the hue that survives (T over its brightest channel), darkened by _AbsorptionTint.a; a: opacity, mean(1 − T).
-// Thin cola shows red at the edges and a near-black core (Documentation~/Physics.md §11).
+// Thin cola shows red at the edges and a near-black core (Physics.md §11).
 half4 LiquidAbsorption(float thickness)
 {
     float3 transmitted = exp(-_Absorption * _AbsorptionTint.rgb * max(thickness, 0.0));
@@ -94,7 +94,7 @@ float2 RefractedScreenUV(float2 screenUV, float3 normalWS, float fragmentDistanc
 // Final colour of a liquid fragment with colour c and opacity a: c over the opaque background seen through it, bent
 // by refraction (sampled from the camera's opaque texture, which must not be downsampled). It replaces what is behind
 // the liquid (alpha 1), so the straight view never shows through next to the bent one; transparent objects drawn
-// before the liquid are covered, but glass, streams and particles draw after it (Documentation~/Physics.md §11).
+// before the liquid are covered, but glass, streams and particles draw after it (Physics.md §11).
 half4 LiquidComposite(half3 color, half alpha, float2 bentUV)
 {
     half3 bent = (half3)SampleSceneColor(bentUV);

@@ -55,7 +55,7 @@ Shader "EnhancedFishtanks/LiquidSurface"
             #pragma vertex LiquidVertex
             #pragma fragment SurfaceFragment
 
-            #include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidCommon.hlsl"
+            #include "LiquidCommon.hlsl"
 
             half4 SurfaceFragment(LiquidVaryings input, out float outputDepth : SV_Depth) : SV_Target
             {

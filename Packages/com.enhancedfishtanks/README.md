@@ -107,28 +107,25 @@ Each frame runs in this order: whatever moves the tank (`TankDragController` or 
 
 | Folder | Contents |
 |---|---|
-| `Runtime/Core` | The interfaces (`TankContracts.cs`, `ContainerOpening.cs`) and pure math, tested in EditMode |
-| `Runtime/Tank` | `TankMotionState`, `BoxTankVolume`, `LatheTankVolume`, `ScriptedTankMotion`, `FishTankWater` |
+| `Runtime/Physics` | The interfaces and all the pure math (no components), tested in EditMode; see below |
+| `Runtime/Tank` | `TankMotionState`, `BoxTankVolume`, `LatheTankVolume`, `FishTankWater`, `ScriptedTankMotion`, and the demo controls `TankDragController` and `DesktopInput` |
 | `Runtime/Liquid` | `LiquidSlosh` (with `SloshShape`: box or cup/bottle), `LiquidPour`, `LiquidRenderer`, `LiquidPreset`, `LiquidOverrides` |
 | `Runtime/Containers` | Glass and liquid mesh generation (`BoxContainerMesh`, `LatheContainerMesh`, `LatheProfile`), stale-mesh check |
-| `Runtime/Input` | `TankDragController`, `DesktopInput` (demo controls) |
 | `Runtime/Shaders` | `LiquidSurface`, `LiquidBody` and `Glass` shaders |
 | `Editor` | Mesh baking, bake warnings, the `LiquidSlosh` inspector |
 
-The math in `Runtime/Core`, by topic:
+The math in `Runtime/Physics`, one file per topic:
 
-| Class | Topic |
-|---|---|
-| `SloshMath` | Shared constants, mode frequency ω² = g·k·tanh(kh), soft limits, rotation coupling |
-| `BoxModes`, `CylinderModes` | Wave shapes, wavenumbers and forcing for a box and for a cup or bottle (Bessel functions) |
-| `SloshDamping` | Wall, bulk and large-amplitude damping |
-| `SloshIntegrator` | Stepping one mode (semi-implicit Euler, sub-stepped) |
-| `SloshAxis` | The modes along one horizontal axis, stepped together |
-| `FillMath`, `LiquidLevel`, `ContainerShape` | The level that keeps the volume in a tilted container |
-| `MotionMath` | Velocity, acceleration and smoothing from Transform poses |
-| `VolumeMath`, `LatheMath` | Distances to a box's or a lathe's walls |
-| `OpeningMath` | Rims, pour rate and streams entering openings |
-| `LiquidEffectsMath` | Agitation, ripples, foam and stream colour (cosmetic) |
+| File | Classes | Topic |
+|---|---|---|
+| `TankContracts.cs` | `ITankMotionSource`, `ITankVolume`, `IWaterSurface` | The interfaces fish and other agents read |
+| `SloshMath.cs` | `SloshMath` | Shared constants, mode frequency ω² = g·k·tanh(kh), soft limits, rotation coupling |
+| `SloshModes.cs` | `BoxModes`, `CylinderModes` | Wave shapes, wavenumbers and forcing for a box and for a cup or bottle (Bessel functions) |
+| `SloshDynamics.cs` | `SloshAxis`, `SloshIntegrator`, `SloshDamping`, `ViscousLean` | Stepping the modes, their damping, and the slow levelling of a very thick liquid |
+| `LiquidFill.cs` | `FillMath`, `LiquidLevel` | The level that keeps the volume in a tilted container |
+| `ContainerGeometry.cs` | `ContainerShape`, `VolumeMath`, `LatheMath` | Container shapes and distances to a box's or a lathe's walls |
+| `ContainerOpenings.cs` | `ContainerOpening`, `ITankOpenings`, `OpeningMath` | Openings, rims, pour rate and streams entering openings |
+| `MotionMath.cs` | `MotionMath`, `LiquidEffectsMath` | Velocity, acceleration and smoothing from Transform poses; agitation, ripples, foam and stream colour |
 
 The liquid shaders share `LiquidCommon.hlsl` (material properties and vertex stage), which includes one file per
 topic: `LiquidContainer` (box or lathe inside test, ray exit distance), `LiquidWaves` (the sloshing surface),

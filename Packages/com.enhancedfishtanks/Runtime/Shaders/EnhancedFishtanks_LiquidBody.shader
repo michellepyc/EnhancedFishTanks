@@ -53,7 +53,7 @@ Shader "EnhancedFishtanks/LiquidBody"
             #pragma vertex LiquidVertex
             #pragma fragment BodyFragment
 
-            #include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidCommon.hlsl"
+            #include "LiquidCommon.hlsl"
 
             half4 BodyFragment(LiquidVaryings input) : SV_Target
             {
@@ -121,7 +121,7 @@ Shader "EnhancedFishtanks/LiquidBody"
             #pragma fragment LiquidShadowFragment
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
 
-            #include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidCommon.hlsl"
+            #include "LiquidCommon.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Random.hlsl"
 
             // Set by URP for the light whose shadow map is being drawn.

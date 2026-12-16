@@ -181,30 +181,8 @@ namespace EnhancedFishtanks.Tank
             Vector3 angularVelocity =
                 MotionMath.AngularVelocityFromRotations(_previousRotation, rotation, sampleInterval);
 
-            Vector3 linearAcceleration = LinearAcceleration;
-            Vector3 angularAcceleration = AngularAcceleration;
-            Vector3 unfilteredAcceleration = RawLinearAcceleration;
-            if (_historyFrames >= 2)
-            {
-                // Each backward difference is the velocity at the MIDPOINT of its interval, so the two velocities
-                // are (h_prev + h)/2 apart in time: a_raw = Δv / ((h_prev + h)/2). Dividing by h alone would bias
-                // the result whenever frame times vary.
-                float velocitySpacing = 0.5f * (_previousSampleInterval + sampleInterval);
-                Vector3 rawLinearAcceleration = (velocity - _previousVelocity) / velocitySpacing;
-                unfilteredAcceleration = rawLinearAcceleration;
-                Vector3 rawAngularAcceleration = (angularVelocity - _previousAngularVelocity) / velocitySpacing;
-
-                // a_raw is still noisy, so it is low-pass filtered with a frame-rate independent first-order
-                // filter: a += α (a_raw − a), α = 1 − exp(−h/τ).
-                float alpha = MotionMath.LowPassAlpha(sampleInterval, AccelerationSmoothing);
-                linearAcceleration += alpha * (rawLinearAcceleration - linearAcceleration);
-                angularAcceleration += alpha * (rawAngularAcceleration - angularAcceleration);
-            }
-            else
-            {
-                // Second sample: velocity is now known, acceleration needs one more sample.
-                _historyFrames = 2;
-            }
+            Accelerations(velocity, angularVelocity, sampleInterval, out Vector3 linearAcceleration,
+                out Vector3 angularAcceleration, out Vector3 unfilteredAcceleration);
 
             // Agitation input (m/s²): linear acceleration plus angular speed scaled into the same units, so that
             // both shaking and spinning the tank count. The envelope makes it rise fast and decay slowly.
@@ -228,6 +206,52 @@ namespace EnhancedFishtanks.Tank
                 return;
             }
 
+            Publish(position, rotation, velocity, angularVelocity, linearAcceleration, angularAcceleration,
+                unfilteredAcceleration, agitation, sampleInterval);
+
+            MotionUpdated?.Invoke(this);
+        }
+
+        /// <summary>
+        /// This sample's accelerations: the smoothed linear and angular accelerations and the unfiltered linear one.
+        /// They need two velocities, so until the second sample the previous values are kept.
+        /// </summary>
+        private void Accelerations(Vector3 velocity, Vector3 angularVelocity, float sampleInterval,
+            out Vector3 linearAcceleration, out Vector3 angularAcceleration, out Vector3 unfilteredAcceleration)
+        {
+            linearAcceleration = LinearAcceleration;
+            angularAcceleration = AngularAcceleration;
+            unfilteredAcceleration = RawLinearAcceleration;
+            if (_historyFrames >= 2)
+            {
+                // Each backward difference is the velocity at the MIDPOINT of its interval, so the two velocities
+                // are (h_prev + h)/2 apart in time: a_raw = Δv / ((h_prev + h)/2). Dividing by h alone would bias
+                // the result whenever frame times vary.
+                float velocitySpacing = 0.5f * (_previousSampleInterval + sampleInterval);
+                Vector3 rawLinearAcceleration = (velocity - _previousVelocity) / velocitySpacing;
+                unfilteredAcceleration = rawLinearAcceleration;
+                Vector3 rawAngularAcceleration = (angularVelocity - _previousAngularVelocity) / velocitySpacing;
+
+                // a_raw is still noisy, so it is low-pass filtered with a frame-rate independent first-order
+                // filter: a += α (a_raw − a), α = 1 − exp(−h/τ).
+                float alpha = MotionMath.LowPassAlpha(sampleInterval, AccelerationSmoothing);
+                linearAcceleration += alpha * (rawLinearAcceleration - linearAcceleration);
+                angularAcceleration += alpha * (rawAngularAcceleration - angularAcceleration);
+            }
+            else
+            {
+                // Second sample: velocity is now known, acceleration needs one more sample.
+                _historyFrames = 2;
+            }
+        }
+
+        /// <summary>
+        /// Stores this sample's (finite) motion in the public properties and keeps it for the next sample.
+        /// </summary>
+        private void Publish(Vector3 position, Quaternion rotation, Vector3 velocity, Vector3 angularVelocity,
+            Vector3 linearAcceleration, Vector3 angularAcceleration, Vector3 unfilteredAcceleration, float agitation,
+            float sampleInterval)
+        {
             // Exact velocity change since the previous sample. On the first sample with a velocity (history 2 just
             // reached) there is no earlier velocity to compare with, so no change is reported: a tank that is already
             // moving when enabled must not register a jolt.
@@ -246,8 +270,6 @@ namespace EnhancedFishtanks.Tank
             _previousAngularVelocity = angularVelocity;
             _previousSampleInterval = sampleInterval;
             StorePose(position, rotation);
-
-            MotionUpdated?.Invoke(this);
         }
 
         private void StorePose(Vector3 position, Quaternion rotation)

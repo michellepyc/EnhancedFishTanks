@@ -1,5 +1,5 @@
-using EnhancedFishtanks.Input;
 using EnhancedFishtanks.Liquid;
+using EnhancedFishtanks.Tank;
 using UnityEngine;
 
 namespace EnhancedFishtanks.Demo

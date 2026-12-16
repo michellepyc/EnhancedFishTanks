@@ -42,6 +42,10 @@ All notable changes to this package are documented in this file.
   interval, acceleration smoothing, agitation envelope and gizmo scale; and the slosh's residual damping, amplitude
   damping and rotation coupling. `FishTankWater` drops its surface clearance: fish keep exactly the margin they ask for
   from the walls and the surface.
+- The pure math lives in `Runtime/Physics` (was `Runtime/Core`), grouped into one file per topic: eight files instead of
+  seventeen, with the same classes. `TankDragController` and `DesktopInput` move into `Runtime/Tank` and the
+  `EnhancedFishtanks.Tank` namespace (was `Input`), and `IContainerMeshSource` into `ContainerMeshStatus.cs`.
+- The shaders include their helper files by relative path, so the shader folder works wherever it is placed.
 
 ### Fixed
 - `FishTankWater.KeepInside` no longer pushes a fish out through the floor when there is too little liquid to keep it

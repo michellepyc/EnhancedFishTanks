@@ -1,4 +1,4 @@
-using EnhancedFishtanks.Input;
+using EnhancedFishtanks.Tank;
 using UnityEngine;
 
 namespace EnhancedFishtanks.Liquid
@@ -15,7 +15,7 @@ namespace EnhancedFishtanks.Liquid
     /// above the edge. The stream's path is traced under gravity: passing in through another container's opening
     /// fills it (<see cref="LiquidSlosh.AddLiquid"/>), ending inside its pick proxy means it hit glass, and the floor
     /// ends the rest. Receivers are found through trigger proxies on the
-    /// <see cref="TankDragController.PickLayerName"/> layer. Details: Documentation~/Physics.md §9.
+    /// <see cref="TankDragController.PickLayerName"/> layer. Details: Physics.md §9.
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(LiquidSlosh))]
@@ -128,8 +128,7 @@ namespace EnhancedFishtanks.Liquid
             }
 
             Transform container = transform;
-            Quaternion rotation = container.rotation;
-            Vector3 upLocal = Quaternion.Inverse(rotation) * Vector3.up;
+            Vector3 upLocal = Quaternion.Inverse(container.rotation) * Vector3.up;
             float surfaceHeight = _slosh.SurfacePoint.y;
             bool foundReceivers = false;
             float strongest = 0f;
@@ -138,41 +137,11 @@ namespace EnhancedFishtanks.Liquid
             float drawWidth = 0f;
             for (int i = 0; i < _openings.OpeningCount; i++)
             {
-                ContainerOpening opening = _openings.GetOpening(i);
-                Vector3 lipLocal = OpeningMath.LowestEdgePoint(opening, upLocal);
-                Vector3 lip = container.TransformPoint(lipLocal);
-                float wave = _slosh.SurfaceHeightOffset(lip);
-                float head = surfaceHeight + wave - lip.y;
-                if (head <= OpeningMath.HeldFilm)
+                if (!PourThrough(_openings.GetOpening(i), container, upLocal, surfaceHeight, deltaTime,
+                        out float removed, out float flow, out Vector3 start, out Vector3 velocity, out float width))
                 {
                     continue;
                 }
-
-                // Never more than lies above the edge (with the wave there counted in).
-                float flow = Flow(container, opening, upLocal, head, surfaceHeight, out bool submerged);
-                float removed = _slosh.RemoveLiquid(Mathf.Min(flow * deltaTime, _slosh.LiquidAbove(lip.y - wave)));
-                if (removed <= 0f)
-                {
-                    continue;
-                }
-
-                IsPouring = true;
-                PouredVolume += removed;
-
-                // Over an edge the liquid leaves outwards: from the opening's centre to the lip, within its plane,
-                // tipped out. From a submerged opening (an upturned bottle's neck) it shoots straight out of it.
-                Vector3 normal = rotation * opening.Normal;
-                Vector3 outward = normal;
-                if (!submerged)
-                {
-                    Vector3 radial = rotation * (lipLocal - opening.Centre);
-                    radial = radial.sqrMagnitude > 1e-10f ? radial.normalized : rotation * opening.AxisU;
-                    outward = (radial + 0.5f * normal).normalized;
-                }
-
-                float speed = ExitSpeedFactor * Mathf.Sqrt(2f * SloshMath.Gravity * head);
-                Vector3 start = lip + outward * RimClearance;
-                Vector3 velocity = outward * speed;
 
                 // Fill the containers the stream falls into.
                 if (!foundReceivers)
@@ -192,10 +161,7 @@ namespace EnhancedFishtanks.Liquid
                     strongest = flow;
                     drawStart = start;
                     drawVelocity = velocity;
-                    // A round jet carrying the flow, d = 2√(Q / (π v)), never wider than the sheet over the edge.
-                    float sheet = OpeningMath.SpillWidth(opening, upLocal, head);
-                    float jet = 2f * Mathf.Sqrt(flow / (Mathf.PI * Mathf.Max(speed, 0.05f)));
-                    drawWidth = Mathf.Clamp(jet, MinimumStreamWidth, Mathf.Max(sheet, MinimumStreamWidth));
+                    drawWidth = width;
                 }
             }
 
@@ -207,6 +173,64 @@ namespace EnhancedFishtanks.Liquid
             {
                 HideStream();
             }
+        }
+
+        /// <summary>
+        /// Lets liquid out through one opening for this frame, if the surface (with the wave there) is above its lowest
+        /// edge. Returns false when nothing leaves; otherwise the volume removed, the flow (m³/s), and where the stream
+        /// starts, its velocity and its drawn width.
+        /// </summary>
+        private bool PourThrough(in ContainerOpening opening, Transform container, Vector3 upLocal, float surfaceHeight,
+            float deltaTime, out float removed, out float flow, out Vector3 start, out Vector3 velocity,
+            out float width)
+        {
+            removed = 0f;
+            flow = 0f;
+            start = Vector3.zero;
+            velocity = Vector3.zero;
+            width = 0f;
+
+            Quaternion rotation = container.rotation;
+            Vector3 lipLocal = OpeningMath.LowestEdgePoint(opening, upLocal);
+            Vector3 lip = container.TransformPoint(lipLocal);
+            float wave = _slosh.SurfaceHeightOffset(lip);
+            float head = surfaceHeight + wave - lip.y;
+            if (head <= OpeningMath.HeldFilm)
+            {
+                return false;
+            }
+
+            // Never more than lies above the edge (with the wave there counted in).
+            flow = Flow(container, opening, upLocal, head, surfaceHeight, out bool submerged);
+            removed = _slosh.RemoveLiquid(Mathf.Min(flow * deltaTime, _slosh.LiquidAbove(lip.y - wave)));
+            if (removed <= 0f)
+            {
+                return false;
+            }
+
+            IsPouring = true;
+            PouredVolume += removed;
+
+            // Over an edge the liquid leaves outwards: from the opening's centre to the lip, within its plane,
+            // tipped out. From a submerged opening (an upturned bottle's neck) it shoots straight out of it.
+            Vector3 normal = rotation * opening.Normal;
+            Vector3 outward = normal;
+            if (!submerged)
+            {
+                Vector3 radial = rotation * (lipLocal - opening.Centre);
+                radial = radial.sqrMagnitude > 1e-10f ? radial.normalized : rotation * opening.AxisU;
+                outward = (radial + 0.5f * normal).normalized;
+            }
+
+            float speed = ExitSpeedFactor * Mathf.Sqrt(2f * SloshMath.Gravity * head);
+            start = lip + outward * RimClearance;
+            velocity = outward * speed;
+
+            // A round jet carrying the flow, d = 2√(Q / (π v)), never wider than the sheet over the edge.
+            float sheet = OpeningMath.SpillWidth(opening, upLocal, head);
+            float jet = 2f * Mathf.Sqrt(flow / (Mathf.PI * Mathf.Max(speed, 0.05f)));
+            width = Mathf.Clamp(jet, MinimumStreamWidth, Mathf.Max(sheet, MinimumStreamWidth));
+            return true;
         }
 
         /// <summary>

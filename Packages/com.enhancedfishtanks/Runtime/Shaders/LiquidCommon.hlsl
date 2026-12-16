@@ -85,9 +85,9 @@ bool LiquidIsConfigured()
 }
 
 // The rest, by topic. Order matters: waves use the container helpers, foam and optics use both.
-#include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidContainer.hlsl"
-#include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidWaves.hlsl"
-#include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidFoam.hlsl"
-#include "Packages/com.enhancedfishtanks/Runtime/Shaders/LiquidOptics.hlsl"
+#include "LiquidContainer.hlsl"
+#include "LiquidWaves.hlsl"
+#include "LiquidFoam.hlsl"
+#include "LiquidOptics.hlsl"
 
 #endif // ENHANCED_FISHTANKS_LIQUID_COMMON_INCLUDED

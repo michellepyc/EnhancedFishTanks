@@ -209,78 +209,14 @@ namespace EnhancedFishtanks.Liquid
             Vector3 containerPosition = container.position;
             Quaternion containerRotation = container.rotation;
 
-            // With a LiquidSlosh the shaders draw its modal surface about the level rest plane through the fill
-            // point. Any other IWaterSurface is drawn as its (flat) plane.
-            Vector3 normal;
-            Vector3 point;
-            Vector4 modesX = Vector4.zero;
-            Vector4 modesZ = Vector4.zero;
-            // The free surface's frame (axis X, half-widths) and centre; a flat IWaterSurface has no modes to place.
-            Vector4 surfaceFrame = new Vector4(1f, 0f, 1f, 1f);
-            Vector4 surfaceCentre = Vector4.zero;
-            if (_slosh != null)
-            {
-                normal = Vector3.up;
-                point = _slosh.SurfacePoint;
-                surfaceFrame = _slosh.SurfaceFrame;
-                surfaceCentre = _slosh.SurfaceCentre;
-                modesX = _slosh.ModeAmplitudesX;
-                modesZ = _slosh.ModeAmplitudesZ;
-            }
-            else
-            {
-                Plane plane = _surface.SurfacePlane;
-                normal = plane.normal;
-                // Any point on the plane defines it; the one above the container centre is the natural choice.
-                point = plane.ClosestPointOnPlane(containerPosition);
-            }
-
-            if (!MotionMath.IsFinite(modesX) || !MotionMath.IsFinite(modesZ) || !MotionMath.IsFinite(surfaceFrame) ||
-                !MotionMath.IsFinite(surfaceCentre))
-            {
-                // A bad mode amplitude must never reach the GPU; draw the rest plane instead.
-                modesX = Vector4.zero;
-                modesZ = Vector4.zero;
-                surfaceFrame = new Vector4(1f, 0f, 1f, 1f);
-                surfaceCentre = Vector4.zero;
-            }
-
-            if (!MotionMath.IsFinite(normal) || normal.sqrMagnitude < 0.25f || !MotionMath.IsFinite(point) ||
-                !MotionMath.IsFinite(containerPosition) || !IsFinite(containerRotation))
-            {
-                if (!_hasLoggedInvalidValue)
-                {
-                    Debug.LogWarning("LiquidRenderer received a non-finite surface or pose; drawing a level rest surface.",
-                        this);
-                    _hasLoggedInvalidValue = true;
-                }
-
-                // Rest state: level surface through the container centre (or the origin if even that is invalid).
-                normal = Vector3.up;
-                point = MotionMath.IsFinite(containerPosition) ? containerPosition : Vector3.zero;
-                if (!MotionMath.IsFinite(containerPosition) || !IsFinite(containerRotation))
-                {
-                    containerPosition = point;
-                    containerRotation = Quaternion.identity;
-                }
-            }
+            ReadSurface(containerPosition, out Vector3 normal, out Vector3 point, out Vector4 modesX,
+                out Vector4 modesZ, out Vector4 surfaceFrame, out Vector4 surfaceCentre);
+            FallBackToRestIfInvalid(ref normal, ref point, ref containerPosition, ref containerRotation);
 
             // World -> container: undo the translation, then the rotation (no scale; see BoxTankVolume).
             Matrix4x4 worldToContainer = Matrix4x4.Rotate(Quaternion.Inverse(containerRotation)) *
                                          Matrix4x4.Translate(-containerPosition);
-            // w = 1 tells the shaders the values are set; until then they draw nothing. A lathe sends its bounding
-            // cylinder (R_max, H/2, R_max) here, plus its packed profile below.
-            Vector4 halfExtents;
-            if (_lathe != null)
-            {
-                float radius = _lathe.MaxRadius;
-                halfExtents = new Vector4(radius, 0.5f * _lathe.Height, radius, 1f);
-            }
-            else
-            {
-                Vector3 half = _box.HalfExtents;
-                halfExtents = new Vector4(half.x, half.y, half.z, 1f);
-            }
+            Vector4 halfExtents = ContainerHalfExtents();
             Vector4 surfacePoint = point;
             Vector4 surfaceNormal = normal.normalized;
 
@@ -306,6 +242,91 @@ namespace EnhancedFishtanks.Liquid
             Vector4 foamParams = FoamUniform(ripple.w);
             _surfaceMaterial.SetVector(FoamParamsId, foamParams);
             _bodyMaterial.SetVector(FoamParamsId, foamParams);
+        }
+
+        /// <summary>
+        /// The surface to draw this frame. With a LiquidSlosh the shaders draw its modal surface about the level rest
+        /// plane through the fill point; any other IWaterSurface is drawn as its (flat) plane, with no modes. A bad
+        /// mode amplitude must never reach the GPU, so non-finite modes fall back to the rest plane.
+        /// </summary>
+        private void ReadSurface(Vector3 containerPosition, out Vector3 normal, out Vector3 point, out Vector4 modesX,
+            out Vector4 modesZ, out Vector4 surfaceFrame, out Vector4 surfaceCentre)
+        {
+            modesX = Vector4.zero;
+            modesZ = Vector4.zero;
+            // The free surface's frame (axis X, half-widths) and centre; a flat IWaterSurface has no modes to place.
+            surfaceFrame = new Vector4(1f, 0f, 1f, 1f);
+            surfaceCentre = Vector4.zero;
+            if (_slosh != null)
+            {
+                normal = Vector3.up;
+                point = _slosh.SurfacePoint;
+                surfaceFrame = _slosh.SurfaceFrame;
+                surfaceCentre = _slosh.SurfaceCentre;
+                modesX = _slosh.ModeAmplitudesX;
+                modesZ = _slosh.ModeAmplitudesZ;
+            }
+            else
+            {
+                Plane plane = _surface.SurfacePlane;
+                normal = plane.normal;
+                // Any point on the plane defines it; the one above the container centre is the natural choice.
+                point = plane.ClosestPointOnPlane(containerPosition);
+            }
+
+            if (!MotionMath.IsFinite(modesX) || !MotionMath.IsFinite(modesZ) || !MotionMath.IsFinite(surfaceFrame) ||
+                !MotionMath.IsFinite(surfaceCentre))
+            {
+                modesX = Vector4.zero;
+                modesZ = Vector4.zero;
+                surfaceFrame = new Vector4(1f, 0f, 1f, 1f);
+                surfaceCentre = Vector4.zero;
+            }
+        }
+
+        /// <summary>
+        /// Replaces a non-finite surface or pose with the rest state: a level surface through the container centre
+        /// (or the origin if even that is invalid). Warns once.
+        /// </summary>
+        private void FallBackToRestIfInvalid(ref Vector3 normal, ref Vector3 point, ref Vector3 containerPosition,
+            ref Quaternion containerRotation)
+        {
+            if (MotionMath.IsFinite(normal) && normal.sqrMagnitude >= 0.25f && MotionMath.IsFinite(point) &&
+                MotionMath.IsFinite(containerPosition) && IsFinite(containerRotation))
+            {
+                return;
+            }
+
+            if (!_hasLoggedInvalidValue)
+            {
+                Debug.LogWarning("LiquidRenderer received a non-finite surface or pose; drawing a level rest surface.",
+                    this);
+                _hasLoggedInvalidValue = true;
+            }
+
+            normal = Vector3.up;
+            point = MotionMath.IsFinite(containerPosition) ? containerPosition : Vector3.zero;
+            if (!MotionMath.IsFinite(containerPosition) || !IsFinite(containerRotation))
+            {
+                containerPosition = point;
+                containerRotation = Quaternion.identity;
+            }
+        }
+
+        /// <summary>
+        /// The container's half extents for the shaders; w = 1 tells them the values are set (until then they draw
+        /// nothing). A lathe sends its bounding cylinder (R_max, H/2, R_max), plus its packed profile separately.
+        /// </summary>
+        private Vector4 ContainerHalfExtents()
+        {
+            if (_lathe != null)
+            {
+                float radius = _lathe.MaxRadius;
+                return new Vector4(radius, 0.5f * _lathe.Height, radius, 1f);
+            }
+
+            Vector3 half = _box.HalfExtents;
+            return new Vector4(half.x, half.y, half.z, 1f);
         }
 
         /// <summary>

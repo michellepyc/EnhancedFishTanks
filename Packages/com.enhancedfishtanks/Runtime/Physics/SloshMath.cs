@@ -5,7 +5,7 @@ namespace EnhancedFishtanks
     /// <summary>
     /// Constants and helpers shared by the slosh model. The model itself is split by topic: <see cref="BoxModes"/>,
     /// <see cref="CylinderModes"/>, <see cref="SloshDamping"/> and <see cref="SloshIntegrator"/>.
-    /// Derivations: Documentation~/Physics.md §1.
+    /// Derivations: Physics.md §1.
     /// </summary>
     public static class SloshMath
     {
@@ -53,7 +53,7 @@ namespace EnhancedFishtanks
 
         /// <summary>
         /// Heuristic extra acceleration (h/2)·α·coupling from angular acceleration α about the other horizontal
-        /// axis. Not part of the linear theory (Documentation~/Physics.md §4).
+        /// axis. Not part of the linear theory (Physics.md §4).
         /// </summary>
         public static float RotationCoupling(float coupling, float depth, float angularAcceleration)
         {

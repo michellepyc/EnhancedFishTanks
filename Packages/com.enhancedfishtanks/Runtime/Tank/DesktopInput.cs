@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
-namespace EnhancedFishtanks.Input
+namespace EnhancedFishtanks.Tank
 {
     /// <summary>
     /// Mouse buttons used by the desktop demo controls.

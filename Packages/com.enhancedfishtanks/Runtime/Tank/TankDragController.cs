@@ -1,7 +1,6 @@
-using EnhancedFishtanks.Tank;
 using UnityEngine;
 
-namespace EnhancedFishtanks.Input
+namespace EnhancedFishtanks.Tank
 {
     /// <summary>
     /// Lets the user pick up, shake and tilt a tank with the mouse. The tank follows the pointer through damped
@@ -233,6 +232,17 @@ namespace EnhancedFishtanks.Input
                 return;
             }
 
+            HandleClicks(pointer);
+            HandleArrowKeys(deltaTime);
+            ContinueDrag(pointer);
+            ContinueTilt(pointer);
+        }
+
+        /// <summary>
+        /// A new left or right click: selects the tank under the pointer and starts a drag or a tilt.
+        /// </summary>
+        private void HandleClicks(Vector2 pointer)
+        {
             bool leftPressed = DesktopInput.WasPressedThisFrame(PointerButton.Left);
             bool rightPressed = DesktopInput.WasPressedThisFrame(PointerButton.Right);
             if (DesktopInput.IsShiftHeld)
@@ -266,7 +276,13 @@ namespace EnhancedFishtanks.Input
                 _lastPointer = pointer;
                 SetTiltAxesFromCamera();
             }
+        }
 
+        /// <summary>
+        /// Arrow keys tilt the selected tank (and hold the tilt) while it is not being right-dragged.
+        /// </summary>
+        private void HandleArrowKeys(float deltaTime)
+        {
             Vector2 arrows = DesktopInput.ArrowKeyAxes;
             if (_isSelected && !_isTilting && arrows != Vector2.zero)
             {
@@ -281,7 +297,13 @@ namespace EnhancedFishtanks.Input
                 float step = KeyTiltDegreesPerSecond * deltaTime;
                 MoveTiltTarget(new Vector2(arrows.y * step, arrows.x * step));
             }
+        }
 
+        /// <summary>
+        /// A left-drag in progress: moves the position target with the pointer until the button is let go.
+        /// </summary>
+        private void ContinueDrag(Vector2 pointer)
+        {
             if (_isDraggingPosition)
             {
                 if (!DesktopInput.IsPressed(PointerButton.Left))
@@ -298,7 +320,11 @@ namespace EnhancedFishtanks.Input
                     }
                 }
             }
+        }
 
+        /// <summary>A right-drag in progress: tilts with the pointer until the button is let go.</summary>
+        private void ContinueTilt(Vector2 pointer)
+        {
             if (_isTilting)
             {
                 if (!DesktopInput.IsPressed(PointerButton.Right))

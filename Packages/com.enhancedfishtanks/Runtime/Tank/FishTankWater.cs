@@ -150,6 +150,19 @@ namespace EnhancedFishtanks.Tank
         /// <returns>True if the fish had to be moved.</returns>
         public bool KeepInside(ref Vector3 localPosition, ref Vector3 localVelocity, float margin)
         {
+            return KeepInside(ref localPosition, ref localVelocity, margin, margin);
+        }
+
+        /// <summary>
+        /// <see cref="KeepInside(ref Vector3, ref Vector3, float)"/> with separate margins: at least
+        /// <paramref name="wallMargin"/> metres from every wall and <paramref name="surfaceMargin"/> below the surface.
+        /// A large wall margin with a small surface margin lets an object such as an ice cube float at the top
+        /// without its corners passing through the glass.
+        /// </summary>
+        /// <returns>True if the fish had to be moved.</returns>
+        public bool KeepInside(ref Vector3 localPosition, ref Vector3 localVelocity, float wallMargin,
+            float surfaceMargin)
+        {
             if (!IsReady())
             {
                 return false;
@@ -160,9 +173,9 @@ namespace EnhancedFishtanks.Tank
             bool moved = false;
 
             // Walls (box, cup or bottle shape): back to the nearest allowed point, velocity reflected off the wall.
-            if (_volume.SignedDistanceToWall(world, out Vector3 inward) < margin)
+            if (_volume.SignedDistanceToWall(world, out Vector3 inward) < wallMargin)
             {
-                world = _volume.ClosestPointInside(world, margin);
+                world = _volume.ClosestPointInside(world, wallMargin);
                 float into = Vector3.Dot(velocity, inward);
                 if (into < 0f)
                 {
@@ -174,17 +187,17 @@ namespace EnhancedFishtanks.Tank
 
             // Water surface: stay below it, heading down.
             float depth = WorldDepth(world);
-            if (depth < margin)
+            if (depth < surfaceMargin)
             {
-                world.y -= margin - depth;
+                world.y -= surfaceMargin - depth;
                 velocity.y = -Mathf.Abs(velocity.y);
                 moved = true;
 
                 // The walls win: with too little liquid to hold the fish under, it rests against the glass rather
                 // than being pushed out through it.
-                if (_volume.SignedDistanceToWall(world, out _) < margin)
+                if (_volume.SignedDistanceToWall(world, out _) < wallMargin)
                 {
-                    world = _volume.ClosestPointInside(world, margin);
+                    world = _volume.ClosestPointInside(world, wallMargin);
                 }
             }
 
@@ -231,6 +244,17 @@ namespace EnhancedFishtanks.Tank
         /// </summary>
         public Vector3 RandomPointUnderwater(float margin, System.Random random)
         {
+            return RandomPointUnderwater(margin, margin, random);
+        }
+
+        /// <summary>
+        /// <see cref="RandomPointUnderwater(float, System.Random)"/> with separate margins: at least
+        /// <paramref name="wallMargin"/> from the walls and <paramref name="surfaceMargin"/> below the surface, the
+        /// same limits <see cref="KeepInside(ref Vector3, ref Vector3, float, float)"/> keeps, so a fish never starts
+        /// where it could not swim.
+        /// </summary>
+        public Vector3 RandomPointUnderwater(float wallMargin, float surfaceMargin, System.Random random)
+        {
             if (!IsReady())
             {
                 return Vector3.zero;
@@ -240,9 +264,9 @@ namespace EnhancedFishtanks.Tank
             float bestDepth = float.MinValue;
             for (int attempt = 0; attempt < SpawnAttempts; attempt++)
             {
-                Vector3 world = _volume.RandomPointInside(margin, random);
+                Vector3 world = _volume.RandomPointInside(wallMargin, random);
                 float depth = WorldDepth(world);
-                if (depth > margin)
+                if (depth > surfaceMargin)
                 {
                     return transform.InverseTransformPoint(world);
                 }

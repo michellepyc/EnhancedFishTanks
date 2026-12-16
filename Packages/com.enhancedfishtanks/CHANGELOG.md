@@ -20,6 +20,8 @@ All notable changes to this package are documented in this file.
 - `Documentation~/Physics.md`: the models, sources and approximations behind the code.
 - `LiquidOverrides`: one container's own liquid colour and viscosity on top of a shared `LiquidPreset`, editable live
   while playing.
+- `FishTankWater.KeepInside` and `RandomPointUnderwater` take separate wall and surface margins, so an object such
+  as an ice cube can float at the top without its corners passing through the glass.
 - Viscous levelling: a liquid too thick to slosh (such as thick honey) leans with its container after a tilt and
   flows level over a time set by its viscosity (`SloshDamping.LevellingTime`).
 

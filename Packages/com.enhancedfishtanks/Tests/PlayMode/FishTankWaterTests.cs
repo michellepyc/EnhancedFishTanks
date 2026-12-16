@@ -67,6 +67,37 @@ namespace EnhancedFishtanks.Tests
         }
 
         [UnityTest]
+        public IEnumerator KeepInside_WithSeparateMargins_FloatsNearTheSurface_ClearOfTheWalls()
+        {
+            FishTankWater water = CreateTank(Quaternion.identity);
+            yield return null;
+
+            // An ice cube pressed against the +x wall and above the surface: 4 cm from the glass, 5 mm under the top.
+            var position = new Vector3(0.5f, 0.25f, 0f);
+            var velocity = Vector3.up;
+            Assert.IsTrue(water.KeepInside(ref position, ref velocity, 0.04f, 0.005f));
+            Assert.AreEqual(0.46f, position.x, 1e-4f, "kept the wall margin");
+            Assert.AreEqual(SurfaceY - 0.005f, position.y, 1e-4f, "kept only the small surface margin");
+        }
+
+        [UnityTest]
+        public IEnumerator RandomPointUnderwater_WithSeparateMargins_KeepsBoth()
+        {
+            FishTankWater water = CreateTank(Quaternion.identity);
+            yield return null;
+
+            var random = new System.Random(7);
+            for (int i = 0; i < 200; i++)
+            {
+                Vector3 point = water.RandomPointUnderwater(0.08f, 0.005f, random);
+                Vector3 world = water.transform.TransformPoint(point);
+                Assert.That(water.Volume.SignedDistanceToWall(world, out _), Is.GreaterThanOrEqualTo(0.08f - 1e-4f),
+                    $"spawn point {point} too close to the glass");
+                Assert.IsTrue(water.IsUnderwater(point, 0.005f), $"spawn point {point} not under water");
+            }
+        }
+
+        [UnityTest]
         public IEnumerator KeepInside_WithTooLittleLiquid_KeepsTheFishInsideTheWalls()
         {
             FishTankWater water = CreateTank(Quaternion.identity);

@@ -48,6 +48,7 @@ namespace EnhancedFishtanks.Liquid
         private float _kinematicViscosity = SloshMath.WaterKinematicViscosity;
 
         [Header("Slosh")]
+        // Below 1° the liquid could barely move; at 89° tan() explodes and the surface could stand vertical.
         [Tooltip("Largest slosh tilt, in degrees; slopes approach it smoothly and never exceed it. A very thick " +
                  "liquid's lean after a tilt is not limited by it. The surface is also limited so it never leaves " +
                  "the container.")]
@@ -520,8 +521,6 @@ namespace EnhancedFishtanks.Liquid
             }
             // See ClampViscosity.
             _kinematicViscosity = ClampViscosity(_kinematicViscosity);
-            // Below 1° the liquid could barely move; at 89° tan() explodes and the surface could stand vertical.
-            _maxSlopeDegrees = Mathf.Clamp(_maxSlopeDegrees, 1f, 89f);
         }
 
         private void OnDrawGizmosSelected()

@@ -10,20 +10,11 @@ namespace EnhancedFishtanks.Demo
     /// reminder of the mouse and keyboard controls along the bottom of the screen. Press H to show or hide it.
     /// </summary>
     /// <remarks>
-    /// A development and demo aid only. It reads an <see cref="ITankMotionSource"/> and draws with IMGUI. To keep
-    /// the frame allocation-free it never formats numbers at runtime: every value from −99.99 to 99.99 is turned
-    /// into a string once in <c>Awake</c>, and each frame simply picks the cached string for the rounded value.
+    /// A development and demo aid only. It reads an <see cref="ITankMotionSource"/> and draws with IMGUI.
     /// </remarks>
     [AddComponentMenu("Enhanced Fishtanks/Demo/Tank Debug Hud")]
     public sealed class TankDebugHud : MonoBehaviour
     {
-        // Two decimals, −99.99 .. 99.99: 19 999 cached strings (about 0.6 MB), built once.
-        private const int MaxHundredths = 9999;
-        private const int NumberTableSize = 2 * MaxHundredths + 1;
-        private const float NumberResolution = 0.01f;
-        private const string OverflowText = ">99.99";
-        private const string UnderflowText = "<-99.99";
-
         private const string Title = "Tank motion   [H] hide";
         private const string AccelerationLabel = "|a|  (m/s²)";
         private const string AgitationLabel = "Agitation";
@@ -49,7 +40,6 @@ namespace EnhancedFishtanks.Demo
         private Vector2 _screenPosition = new Vector2(12f, 12f);
 
         private ITankMotionSource _motion;
-        private string[] _numberStrings;
         private GUIStyle _labelStyle;
         private GUIStyle _valueStyle;
 
@@ -67,13 +57,6 @@ namespace EnhancedFishtanks.Demo
             {
                 Debug.LogError("TankDebugHud needs a Motion Source that implements ITankMotionSource.", this);
                 enabled = false;
-                return;
-            }
-
-            _numberStrings = new string[NumberTableSize];
-            for (int i = 0; i < NumberTableSize; i++)
-            {
-                _numberStrings[i] = ((i - MaxHundredths) * NumberResolution).ToString("0.00");
             }
         }
 
@@ -137,25 +120,10 @@ namespace EnhancedFishtanks.Demo
             GUI.Label(new Rect(x + labelWidth, y, rowWidth - labelWidth, rowHeight), Format(value), _valueStyle);
         }
 
-        /// <summary>Cached text for a value rounded to 0.01; no allocation.</summary>
-        private string Format(float value)
+        /// <summary>The value to two decimals (0.00 for NaN).</summary>
+        private static string Format(float value)
         {
-            if (float.IsNaN(value))
-            {
-                return _numberStrings[MaxHundredths];
-            }
-
-            if (value > MaxHundredths * NumberResolution)
-            {
-                return OverflowText;
-            }
-
-            if (value < -MaxHundredths * NumberResolution)
-            {
-                return UnderflowText;
-            }
-
-            return _numberStrings[Mathf.RoundToInt(value / NumberResolution) + MaxHundredths];
+            return float.IsNaN(value) ? "0.00" : value.ToString("0.00");
         }
 
         private void OnValidate()

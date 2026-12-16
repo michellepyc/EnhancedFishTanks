@@ -125,7 +125,8 @@ The math in `Runtime/Physics`, one file per topic:
 | `LiquidFill.cs` | `FillMath`, `LiquidLevel` | The level that keeps the volume in a tilted container |
 | `ContainerGeometry.cs` | `ContainerShape`, `VolumeMath`, `LatheMath` | Container shapes and distances to a box's or a lathe's walls |
 | `ContainerOpenings.cs` | `ContainerOpening`, `ITankOpenings`, `OpeningMath` | Openings, rims, pour rate and streams entering openings |
-| `MotionMath.cs` | `MotionMath`, `LiquidEffectsMath` | Velocity, acceleration and smoothing from Transform poses; agitation, ripples, foam and stream colour |
+| `MotionMath.cs` | `MotionMath` | Velocity, acceleration and smoothing from Transform poses |
+| `LiquidEffectsMath.cs` | `LiquidEffectsMath` | Agitation, ripples, foam and stream colour (cosmetic) |
 
 The liquid shaders share `LiquidCommon.hlsl` (material properties and vertex stage), which includes one file per
 topic: `LiquidContainer` (box or lathe inside test, ray exit distance), `LiquidWaves` (the sloshing surface),

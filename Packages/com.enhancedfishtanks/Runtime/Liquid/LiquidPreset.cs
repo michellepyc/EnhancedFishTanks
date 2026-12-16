@@ -39,6 +39,7 @@ namespace EnhancedFishtanks.Liquid
         [Range(0f, 1f)]
         private float _thicknessDarkening;
 
+        // A fraction of full ripple strength.
         [Tooltip("Strength of the cosmetic surface ripples (0 = mirror-flat). Agitation and viscosity scale it further.")]
         [SerializeField]
         [Range(0f, 1f)]
@@ -48,6 +49,7 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private Color _foamColor = new Color(0.95f, 0.98f, 1f, 0.85f);
 
+        // A fraction of full foam.
         [Tooltip("Foam the liquid keeps at rest (0–1): a soda's head; a little gives water a visible meniscus line.")]
         [SerializeField]
         [Range(0f, 1f)]
@@ -128,12 +130,7 @@ namespace EnhancedFishtanks.Liquid
             // Each channel's multiplier: zero would make that colour pass unabsorbed forever; 5 is plenty of spread.
             _absorptionPerChannel = new Vector3(Mathf.Clamp(_absorptionPerChannel.x, 0.05f, 5f),
                 Mathf.Clamp(_absorptionPerChannel.y, 0.05f, 5f), Mathf.Clamp(_absorptionPerChannel.z, 0.05f, 5f));
-            _thicknessDarkening = Mathf.Clamp01(_thicknessDarkening);
-            // A fraction of full ripple strength.
-            _rippleStrength = Mathf.Clamp01(_rippleStrength);
             _foamColor = Clamp01(_foamColor);
-            // Fractions of full foam.
-            _restFoam = Mathf.Clamp01(_restFoam);
             // Below 0.05 s foam would flicker off between frames; a minute is longer than any shot.
             _foamLifetime = Mathf.Clamp(_foamLifetime, 0.05f, 60f);
             // A head of more than 5 cm would swallow a whole cup.

@@ -54,11 +54,14 @@ namespace EnhancedFishtanks.Tank
         private LayerMask _pickLayers;
 
         [Header("Tilt")]
+        // Zero would disable tilting; 5°/px would flip the tank with a twitch.
         [Tooltip("Tilt per pixel of right-drag, in degrees.")]
         [SerializeField]
         [Range(0.01f, 5f)]
         private float _tiltDegreesPerPixel = 0.3f;
 
+        // Up to 150°: far enough to pour a bottle out (the fill solve handles any orientation, and liquid above an
+        // opening pours out); turning a container fully upside down would make pitch and roll degenerate.
         [Tooltip("Largest angle between the tank's up axis and vertical, in degrees.")]
         [SerializeField]
         [Range(0f, 150f)]
@@ -476,11 +479,6 @@ namespace EnhancedFishtanks.Tank
 
         private void OnValidate()
         {
-            // Zero would disable tilting; 5°/px would flip the tank with a twitch.
-            _tiltDegreesPerPixel = Mathf.Clamp(_tiltDegreesPerPixel, 0.01f, 5f);
-            // Up to 150°: far enough to pour a bottle out (the fill solve handles any orientation, and liquid above an
-            // opening pours out); turning a container fully upside down would make pitch and roll degenerate.
-            _maxTiltDegrees = Mathf.Clamp(_maxTiltDegrees, 0f, 150f);
             // A negative size would invert the clamp region.
             _dragBounds.extents = Vector3.Max(_dragBounds.extents, Vector3.zero);
         }

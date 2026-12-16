@@ -15,15 +15,18 @@ namespace EnhancedFishtanks.Containers
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(BoxTankVolume))]
+    [AddComponentMenu("Enhanced Fishtanks/Box Container Mesh")]
     public sealed class BoxContainerMesh : MonoBehaviour, IContainerMeshSource
     {
         /// <summary>Thinnest allowed glass wall (m). Thinner walls make the rim faces degenerate.</summary>
         public const float MinimumWallThickness = 0.0005f;
 
+        [Header("Glass")]
         [Tooltip("Glass wall and floor thickness, in metres.")]
         [SerializeField]
         private float _wallThickness = 0.006f;
 
+        [Header("References")]
         [Tooltip("Mesh filters that show the liquid volume (the surface and body renderers share one mesh).")]
         [SerializeField]
         private MeshFilter[] _liquidMeshFilters = new MeshFilter[0];

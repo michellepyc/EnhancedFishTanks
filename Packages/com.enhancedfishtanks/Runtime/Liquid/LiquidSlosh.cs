@@ -20,8 +20,20 @@ namespace EnhancedFishtanks.Liquid
     [DefaultExecutionOrder(-100)]
     [DisallowMultipleComponent]
     [RequireComponent(typeof(TankMotionState))]
+    [AddComponentMenu("Enhanced Fishtanks/Liquid Slosh")]
     public sealed class LiquidSlosh : MonoBehaviour, IWaterSurface
     {
+        // Game-feel damping ratio added to the physical viscous damping: it stands in for dissipation the formulas omit
+        // (surface tension, contact line) so small sway fades out.
+        private const float ResidualDampingRatio = 0.05f;
+
+        // How fast damping grows with slosh amplitude (run-up and breaking at the walls); 0 would be linear theory.
+        private const float AmplitudeDamping = 8f;
+
+        // Heuristic strength of slosh driven by the tank's angular acceleration.
+        private const float RotationCouplingFactor = 0.5f;
+
+        [Header("Liquid")]
         [Tooltip("How full the tank is, from 0 (empty) to 1 (full), measured along world up.")]
         [SerializeField]
         [Range(0f, 1f)]
@@ -35,23 +47,12 @@ namespace EnhancedFishtanks.Liquid
         [SerializeField]
         private float _kinematicViscosity = SloshMath.WaterKinematicViscosity;
 
-        [Tooltip("Game-feel damping ratio added to the physical viscous damping. Stands in for dissipation the " +
-                 "formulas omit (surface tension, contact line) so small sway fades out.")]
-        [SerializeField]
-        private float _residualDampingRatio = 0.05f;
-
-        [Tooltip("How fast damping grows with slosh amplitude (run-up and breaking at the walls). 0 = linear theory.")]
-        [SerializeField]
-        private float _amplitudeDamping = 8f;
-
-        [Tooltip("Heuristic strength of slosh driven by the tank's angular acceleration (0 disables it).")]
-        [SerializeField]
-        private float _rotationCoupling = 0.5f;
-
+        [Header("Slosh")]
         [Tooltip("Largest slosh tilt, in degrees; slopes approach it smoothly and never exceed it. A very thick " +
                  "liquid's lean after a tilt is not limited by it. The surface is also limited so it never leaves " +
                  "the container.")]
         [SerializeField]
+        [Range(1f, 89f)]
         private float _maxSlopeDegrees = 20f;
 
         // The container (box or lathe) and its motion.
@@ -452,11 +453,11 @@ namespace EnhancedFishtanks.Liquid
             // left-handed rotation takes +Y towards −X); about local X it accelerates by +d·α_x along local Z.
             // Rotation about the vertical axis does not drive slosh.
             Vector3 localAngularAcceleration = Quaternion.Inverse(rotation) * (_motion.AngularVelocityChange / deltaTime);
-            drivingX -= SloshMath.RotationCoupling(_rotationCoupling, _depth, localAngularAcceleration.z);
-            drivingZ += SloshMath.RotationCoupling(_rotationCoupling, _depth, localAngularAcceleration.x);
+            drivingX -= SloshMath.RotationCoupling(RotationCouplingFactor, _depth, localAngularAcceleration.z);
+            drivingZ += SloshMath.RotationCoupling(RotationCouplingFactor, _depth, localAngularAcceleration.x);
 
-            _axisX.Advance(drivingX, _residualDampingRatio, _amplitudeDamping, lengthX, deltaTime);
-            _axisZ.Advance(drivingZ, _residualDampingRatio, _amplitudeDamping, lengthZ, deltaTime);
+            _axisX.Advance(drivingX, ResidualDampingRatio, AmplitudeDamping, lengthX, deltaTime);
+            _axisZ.Advance(drivingZ, ResidualDampingRatio, AmplitudeDamping, lengthZ, deltaTime);
         }
 
         /// <summary>
@@ -500,12 +501,6 @@ namespace EnhancedFishtanks.Liquid
             }
             // See ClampViscosity.
             _kinematicViscosity = ClampViscosity(_kinematicViscosity);
-            // A game-feel damping ratio is non-negative; past 2 it would make water critically damped and dead.
-            _residualDampingRatio = Mathf.Clamp(_residualDampingRatio, 0f, 2f);
-            // 0 is pure linear theory; beyond 50 even a small slosh would be killed in one swing.
-            _amplitudeDamping = Mathf.Clamp(_amplitudeDamping, 0f, 50f);
-            // 0 disables the heuristic; beyond 2 rotation would dominate translation unrealistically.
-            _rotationCoupling = Mathf.Clamp(_rotationCoupling, 0f, 2f);
             // Below 1° the liquid could barely move; at 89° tan() explodes and the surface could stand vertical.
             _maxSlopeDegrees = Mathf.Clamp(_maxSlopeDegrees, 1f, 89f);
         }

@@ -34,6 +34,12 @@ All notable changes to this package are documented in this file.
 - Slosh damping is integrated implicitly and capped at ζ = 100 (was 2): very viscous liquids creep back over seconds
   after a jerk instead of settling within a fraction of a second.
 - The demo Honey preset is thick honey (ν = 0.15 m²/s, was 2e-3), so it lags behind tilts, and has no foam.
+- The Inspector groups each component's settings under headers, with sliders where the range is fixed, and the
+  components are listed under Enhanced Fishtanks in Add Component. Settings that were never changed from their defaults
+  are now fixed: the drag controller's spring, key tilt rate, sub-step and pick distance; the motion state's sampling
+  interval, acceleration smoothing, agitation envelope and gizmo scale; and the slosh's residual damping, amplitude
+  damping and rotation coupling. `FishTankWater` drops its surface clearance: fish keep exactly the margin they ask for
+  from the walls and the surface.
 
 ### Fixed
 - `FishTankWater.KeepInside` no longer pushes a fish out through the floor when there is too little liquid to keep it

@@ -21,6 +21,7 @@ namespace EnhancedFishtanks.Input
     /// </remarks>
     [DefaultExecutionOrder(-300)]
     [DisallowMultipleComponent]
+    [AddComponentMenu("Enhanced Fishtanks/Tank Drag Controller")]
     public sealed class TankDragController : MonoBehaviour
     {
         /// <summary>Name of the layer that pick-proxy trigger colliders live on.</summary>
@@ -32,6 +33,19 @@ namespace EnhancedFishtanks.Input
         private const float SettledAngle = 1e-3f;
         private const float SettledAngularSpeed = 1e-2f;
 
+        // Longest pick ray (m) and longest integration sub-step (s).
+        private const float MaximumPickDistance = 100f;
+        private const float MaximumSubstep = 1f / 240f;
+
+        // Spring stiffness k in 1/s² (acceleration per metre, or per degree, of error), and its damping ratio ζ:
+        // below 1 the tank overshoots and wobbles, which makes a good shake.
+        private const float SpringStiffness = 150f;
+        private const float DampingRatio = 0.35f;
+
+        // Tilt rate while an arrow key is held (selected tank only), in degrees per second.
+        private const float KeyTiltDegreesPerSecond = 60f;
+
+        [Header("Picking")]
         [Tooltip("Camera used for picking and the drag plane. Empty: the camera tagged MainCamera, found once.")]
         [SerializeField]
         private Camera _camera;
@@ -40,34 +54,18 @@ namespace EnhancedFishtanks.Input
         [SerializeField]
         private LayerMask _pickLayers;
 
-        [Tooltip("Longest pick ray, in metres.")]
-        [SerializeField]
-        private float _maxPickDistance = 100f;
-
-        [Tooltip("Spring stiffness k, in 1/s² (acceleration per metre, or per degree, of error).")]
-        [SerializeField]
-        private float _springStiffness = 150f;
-
-        [Tooltip("Damping ratio ζ. Below 1 the tank overshoots and wobbles, which makes a good shake.")]
-        [SerializeField]
-        private float _dampingRatio = 0.35f;
-
-        [Tooltip("Longest integration sub-step, in seconds.")]
-        [SerializeField]
-        private float _maxSubstep = 1f / 240f;
-
+        [Header("Tilt")]
         [Tooltip("Tilt per pixel of right-drag, in degrees.")]
         [SerializeField]
+        [Range(0.01f, 5f)]
         private float _tiltDegreesPerPixel = 0.3f;
 
         [Tooltip("Largest angle between the tank's up axis and vertical, in degrees.")]
         [SerializeField]
+        [Range(0f, 150f)]
         private float _maxTiltDegrees = 50f;
 
-        [Tooltip("Tilt rate while an arrow key is held (selected tank only), in degrees per second.")]
-        [SerializeField]
-        private float _keyTiltDegreesPerSecond = 60f;
-
+        [Header("Movement area")]
         [Tooltip("Region the tank may be dragged within, relative to its home position (metres).")]
         [SerializeField]
         private Bounds _dragBounds = new Bounds(Vector3.zero, new Vector3(3f, 2f, 2f));
@@ -280,7 +278,7 @@ namespace EnhancedFishtanks.Input
                 }
 
                 // (pitch, roll) = (up/down, right/left), as for a right-drag.
-                float step = _keyTiltDegreesPerSecond * deltaTime;
+                float step = KeyTiltDegreesPerSecond * deltaTime;
                 MoveTiltTarget(new Vector2(arrows.y * step, arrows.x * step));
             }
 
@@ -321,26 +319,26 @@ namespace EnhancedFishtanks.Input
 
         /// <summary>
         /// Advances both springs with semi-implicit (symplectic) Euler in equal sub-steps no longer than
-        /// <see cref="_maxSubstep"/>. Semi-implicit Euler (update v first, then x with the new v) keeps an
+        /// <see cref="MaximumSubstep"/>. Semi-implicit Euler (update v first, then x with the new v) keeps an
         /// undamped spring's energy bounded, and short sub-steps keep k = 150 s⁻² (ω₀ ≈ 12 rad/s) stable even at
         /// low frame rates.
         /// </summary>
         private void Integrate(float deltaTime)
         {
-            int substeps = Mathf.Max(1, Mathf.CeilToInt(deltaTime / _maxSubstep));
+            int substeps = Mathf.Max(1, Mathf.CeilToInt(deltaTime / MaximumSubstep));
             float h = deltaTime / substeps;
 
             // Critical damping is c = 2√k; scaling by ζ gives c = 2ζ√k (units 1/s).
-            float damping = 2f * _dampingRatio * Mathf.Sqrt(_springStiffness);
+            float damping = 2f * DampingRatio * Mathf.Sqrt(SpringStiffness);
 
             for (int i = 0; i < substeps; i++)
             {
                 // a = k(target − x) − c·v, per axis.
-                Vector3 acceleration = _springStiffness * (_positionTarget - _position) - damping * _velocity;
+                Vector3 acceleration = SpringStiffness * (_positionTarget - _position) - damping * _velocity;
                 _velocity += acceleration * h;
                 _position += _velocity * h;
 
-                Vector2 tiltAcceleration = _springStiffness * (_tiltTarget - _tilt) - damping * _tiltVelocity;
+                Vector2 tiltAcceleration = SpringStiffness * (_tiltTarget - _tilt) - damping * _tiltVelocity;
                 _tiltVelocity += tiltAcceleration * h;
                 _tilt += _tiltVelocity * h;
             }
@@ -389,7 +387,8 @@ namespace EnhancedFishtanks.Input
         {
             Ray ray = _camera.ScreenPointToRay(pointer);
             // Pick proxies are triggers, so the query must include triggers explicitly.
-            if (Physics.Raycast(ray, out RaycastHit hit, _maxPickDistance, _pickLayers, QueryTriggerInteraction.Collide)
+            if (Physics.Raycast(ray, out RaycastHit hit, MaximumPickDistance, _pickLayers,
+                    QueryTriggerInteraction.Collide)
                 && hit.collider.transform.IsChildOf(transform))
             {
                 hitPoint = hit.point;
@@ -451,21 +450,11 @@ namespace EnhancedFishtanks.Input
 
         private void OnValidate()
         {
-            // Must reach something on screen, and a finite ray keeps the physics query cheap.
-            _maxPickDistance = Mathf.Clamp(_maxPickDistance, 0.1f, 10000f);
-            // Below 1 s⁻² the tank barely follows; above 2000 s⁻² it is effectively rigid and needs tiny sub-steps.
-            _springStiffness = Mathf.Clamp(_springStiffness, 1f, 2000f);
-            // 0 = no damping (endless wobble); 2 = heavily overdamped. Negative would add energy.
-            _dampingRatio = Mathf.Clamp(_dampingRatio, 0f, 2f);
-            // Semi-implicit Euler is stable for h < 2/ω₀; 1/1000 s .. 1/30 s brackets every useful stiffness here.
-            _maxSubstep = Mathf.Clamp(_maxSubstep, 0.001f, 1f / 30f);
             // Zero would disable tilting; 5°/px would flip the tank with a twitch.
             _tiltDegreesPerPixel = Mathf.Clamp(_tiltDegreesPerPixel, 0.01f, 5f);
             // Up to 150°: far enough to pour a bottle out (the fill solve handles any orientation, and liquid above an
             // opening pours out); turning a container fully upside down would make pitch and roll degenerate.
             _maxTiltDegrees = Mathf.Clamp(_maxTiltDegrees, 0f, 150f);
-            // Zero would make the arrow keys do nothing; past 360°/s a tap would spin the tank out of control.
-            _keyTiltDegreesPerSecond = Mathf.Clamp(_keyTiltDegreesPerSecond, 1f, 360f);
             // A negative size would invert the clamp region.
             _dragBounds.extents = Vector3.Max(_dragBounds.extents, Vector3.zero);
         }

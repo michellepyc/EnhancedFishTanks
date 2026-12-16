@@ -385,12 +385,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _measurementPoint: {fileID: 3010576943021301165}
-  _minimumSampleInterval: 0.004166667
-  _accelerationSmoothing: 0.05
-  _angularAgitationScale: 0.5
-  _agitationAttack: 0.03
-  _agitationRelease: 0.6
-  _gizmoScale: 0.05
 --- !u!114 &4985330583984261937
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -436,9 +430,6 @@ MonoBehaviour:
   _fillLevel01: 0.5
   _preset: {fileID: 11400000, guid: f651727ddc16e499ab7390e3f35a0fb4, type: 2}
   _kinematicViscosity: 0.000001
-  _residualDampingRatio: 0.05
-  _amplitudeDamping: 8
-  _rotationCoupling: 0.5
   _maxSlopeDegrees: 20
 --- !u!114 &9117321595330108606
 MonoBehaviour:
@@ -456,13 +447,8 @@ MonoBehaviour:
   _pickLayers:
     serializedVersion: 2
     m_Bits: 256
-  _maxPickDistance: 100
-  _springStiffness: 150
-  _dampingRatio: 0.35
-  _maxSubstep: 0.004166667
   _tiltDegreesPerPixel: 0.3
   _maxTiltDegrees: 80
-  _keyTiltDegreesPerSecond: 60
   _dragBounds:
     m_Center: {x: 0, y: 0, z: 0}
     m_Extent: {x: 0.6, y: 0.3, z: 0.3}
@@ -478,7 +464,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 908d21230a6e148c8a7134cb0217d9e2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  _surfaceClearance: 0.01
 --- !u!114 &3652648720441349058
 MonoBehaviour:
   m_ObjectHideFlags: 0

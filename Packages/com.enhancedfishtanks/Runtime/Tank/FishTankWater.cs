@@ -28,12 +28,9 @@ namespace EnhancedFishtanks.Tank
     /// </para>
     /// </remarks>
     [DisallowMultipleComponent]
+    [AddComponentMenu("Enhanced Fishtanks/Fish Tank Water")]
     public sealed class FishTankWater : MonoBehaviour
     {
-        [Tooltip("Extra clearance (m) fish keep below the water surface, on top of the margin they ask for.")]
-        [SerializeField]
-        private float _surfaceClearance = 0.01f;
-
         // Attempts RandomPointUnderwater makes before returning the deepest point found.
         private const int SpawnAttempts = 32;
 
@@ -147,9 +144,8 @@ namespace EnhancedFishtanks.Tank
 
         /// <summary>
         /// Keeps a fish inside the water: at least <paramref name="margin"/> metres from every wall and below the
-        /// surface (plus the clearance). Moves the position
-        /// back when needed and bounces the velocity off whatever it hit, like clamping to a bounding box. Both are in
-        /// local space. With too little liquid for both, the walls win.
+        /// surface. Moves the position back when needed and bounces the velocity off whatever it hit, like clamping
+        /// to a bounding box. Both are in local space. With too little liquid for both, the walls win.
         /// </summary>
         /// <returns>True if the fish had to be moved.</returns>
         public bool KeepInside(ref Vector3 localPosition, ref Vector3 localVelocity, float margin)
@@ -177,11 +173,10 @@ namespace EnhancedFishtanks.Tank
             }
 
             // Water surface: stay below it, heading down.
-            float required = margin + _surfaceClearance;
             float depth = WorldDepth(world);
-            if (depth < required)
+            if (depth < margin)
             {
-                world.y -= required - depth;
+                world.y -= margin - depth;
                 velocity.y = -Mathf.Abs(velocity.y);
                 moved = true;
 
@@ -221,7 +216,7 @@ namespace EnhancedFishtanks.Tank
                 steer += inward * strength;
             }
 
-            if (WorldDepth(world) < edgeMargin + _surfaceClearance)
+            if (WorldDepth(world) < edgeMargin)
             {
                 steer += Vector3.down * strength;
             }
@@ -230,8 +225,8 @@ namespace EnhancedFishtanks.Tank
         }
 
         /// <summary>
-        /// A random local point inside the water, at least <paramref name="margin"/> from the walls and below the
-        /// surface by the margin plus clearance (for spawning fish). Deterministic for a seeded
+        /// A random local point inside the water, at least <paramref name="margin"/> from the walls and from the
+        /// surface (for spawning fish). Deterministic for a seeded
         /// <paramref name="random"/>; if no try qualifies, the deepest point found is returned.
         /// </summary>
         public Vector3 RandomPointUnderwater(float margin, System.Random random)
@@ -247,7 +242,7 @@ namespace EnhancedFishtanks.Tank
             {
                 Vector3 world = _volume.RandomPointInside(margin, random);
                 float depth = WorldDepth(world);
-                if (depth > margin + _surfaceClearance)
+                if (depth > margin)
                 {
                     return transform.InverseTransformPoint(world);
                 }
@@ -312,12 +307,6 @@ namespace EnhancedFishtanks.Tank
 
             // The actual surface: the level rest plane through the surface point plus the slosh waves there.
             return _slosh.SurfacePoint.y + _slosh.SurfaceHeightOffset(world) - world.y;
-        }
-
-        private void OnValidate()
-        {
-            // Non-negative; beyond 10 cm fish would avoid the top of a small cup entirely.
-            _surfaceClearance = Mathf.Clamp(_surfaceClearance, 0f, 0.1f);
         }
     }
 }

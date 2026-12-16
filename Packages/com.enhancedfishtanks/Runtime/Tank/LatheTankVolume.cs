@@ -13,6 +13,7 @@ namespace EnhancedFishtanks.Tank
     /// (<see cref="LatheMath.SignedDistance"/>).
     /// </remarks>
     [DisallowMultipleComponent]
+    [AddComponentMenu("Enhanced Fishtanks/Lathe Tank Volume")]
     public sealed class LatheTankVolume : MonoBehaviour, ITankVolume, ITankOpenings
     {
         private const float ScaleTolerance = 1e-3f;

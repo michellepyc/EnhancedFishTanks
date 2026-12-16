@@ -11,6 +11,7 @@ namespace EnhancedFishtanks.Tank
     /// tank root at scale 1 (a warning is logged once otherwise).
     /// </remarks>
     [DisallowMultipleComponent]
+    [AddComponentMenu("Enhanced Fishtanks/Box Tank Volume")]
     public sealed class BoxTankVolume : MonoBehaviour, ITankVolume, ITankOpenings
     {
         /// <summary>Smallest allowed inner dimension (m); below 1 cm the liquid and slosh maths degenerate.</summary>

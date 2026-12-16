@@ -54,7 +54,7 @@ namespace EnhancedFishtanks.Tests
             var velocity = new Vector3(0.1f, 0.05f, 0f);
             Assert.IsTrue(water.KeepInside(ref position, ref velocity, 0.02f));
             Assert.That(position.x, Is.LessThanOrEqualTo(0.48f + 1e-4f));
-            Assert.That(position.y, Is.LessThanOrEqualTo(SurfaceY - 0.02f - 0.01f + 1e-4f), "must end up below the surface");
+            Assert.That(position.y, Is.LessThanOrEqualTo(SurfaceY - 0.02f + 1e-4f), "must end up below the surface");
             Assert.That(velocity.x, Is.LessThan(0f), "bounced off the wall");
             Assert.That(velocity.y, Is.LessThan(0f), "bounced off the surface");
             Assert.IsTrue(water.IsUnderwater(position));

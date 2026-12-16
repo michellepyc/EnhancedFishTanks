@@ -14,35 +14,27 @@ namespace EnhancedFishtanks.Tank
     /// </remarks>
     [DefaultExecutionOrder(-200)]
     [DisallowMultipleComponent]
+    [AddComponentMenu("Enhanced Fishtanks/Tank Motion State")]
     public sealed class TankMotionState : MonoBehaviour, ITankMotionSource
     {
+        // Shortest time (s) between two motion samples; higher frame rates hold the values between samples.
+        private const float MinimumSampleInterval = 1f / 240f;
+
+        // Time constant (s) of the low-pass filter on linear and angular acceleration.
+        private const float AccelerationSmoothing = 0.05f;
+
+        // Agitation: how much angular speed counts, in (m/s²) per (rad/s), and the envelope's time constants (s) for
+        // rising towards a larger input and decaying towards a smaller one.
+        private const float AngularAgitationScale = 0.5f;
+        private const float AgitationAttack = 0.03f;
+        private const float AgitationRelease = 0.6f;
+
+        // Gizmo arrow length, in metres per m/s² of acceleration (and per m/s, rad/s for the other arrows).
+        private const float GizmoScale = 0.05f;
+
         [Tooltip("Point at which motion is measured; place it at the liquid centre. Defaults to this transform.")]
         [SerializeField]
         private Transform _measurementPoint;
-
-        [Tooltip("Shortest time (s) between two motion samples. Higher frame rates hold the values between samples.")]
-        [SerializeField]
-        private float _minimumSampleInterval = 1f / 240f;
-
-        [Tooltip("Time constant (s) of the low-pass filter on linear and angular acceleration.")]
-        [SerializeField]
-        private float _accelerationSmoothing = 0.05f;
-
-        [Tooltip("How much angular speed counts towards agitation, in (m/s²) per (rad/s).")]
-        [SerializeField]
-        private float _angularAgitationScale = 0.5f;
-
-        [Tooltip("Time constant (s) with which agitation rises towards a larger input.")]
-        [SerializeField]
-        private float _agitationAttack = 0.03f;
-
-        [Tooltip("Time constant (s) with which agitation decays towards a smaller input.")]
-        [SerializeField]
-        private float _agitationRelease = 0.6f;
-
-        [Tooltip("Gizmo arrow length, in metres per m/s² of acceleration (and per m/s, rad/s for the other arrows).")]
-        [SerializeField]
-        private float _gizmoScale = 0.05f;
 
         // Pose and rates from the previous sample, used for finite differences.
         private Vector3 _previousPosition;
@@ -172,10 +164,10 @@ namespace EnhancedFishtanks.Tank
 
             // Acceleration is a second difference of positions, a·h² for a sample interval h. At editor frame rates
             // of several hundred fps that falls to the size of single-precision rounding in the position itself,
-            // and the result is noise. Sampling at most every _minimumSampleInterval keeps a·h² well above it;
+            // and the result is noise. Sampling at most every MinimumSampleInterval keeps a·h² well above it;
             // in between, the last values are held.
             _timeSinceSample += deltaTime;
-            if (_timeSinceSample < _minimumSampleInterval)
+            if (_timeSinceSample < MinimumSampleInterval)
             {
                 MotionUpdated?.Invoke(this);
                 return;
@@ -204,7 +196,7 @@ namespace EnhancedFishtanks.Tank
 
                 // a_raw is still noisy, so it is low-pass filtered with a frame-rate independent first-order
                 // filter: a += α (a_raw − a), α = 1 − exp(−h/τ).
-                float alpha = MotionMath.LowPassAlpha(sampleInterval, _accelerationSmoothing);
+                float alpha = MotionMath.LowPassAlpha(sampleInterval, AccelerationSmoothing);
                 linearAcceleration += alpha * (rawLinearAcceleration - linearAcceleration);
                 angularAcceleration += alpha * (rawAngularAcceleration - angularAcceleration);
             }
@@ -216,9 +208,9 @@ namespace EnhancedFishtanks.Tank
 
             // Agitation input (m/s²): linear acceleration plus angular speed scaled into the same units, so that
             // both shaking and spinning the tank count. The envelope makes it rise fast and decay slowly.
-            float agitationInput = linearAcceleration.magnitude + _angularAgitationScale * angularVelocity.magnitude;
-            float agitation = MotionMath.Envelope(Agitation, agitationInput, sampleInterval, _agitationAttack,
-                _agitationRelease);
+            float agitationInput = linearAcceleration.magnitude + AngularAgitationScale * angularVelocity.magnitude;
+            float agitation = MotionMath.Envelope(Agitation, agitationInput, sampleInterval, AgitationAttack,
+                AgitationRelease);
 
             if (!MotionMath.IsFinite(velocity) || !MotionMath.IsFinite(angularVelocity) ||
                 !MotionMath.IsFinite(linearAcceleration) || !MotionMath.IsFinite(angularAcceleration) ||
@@ -264,22 +256,6 @@ namespace EnhancedFishtanks.Tank
             _previousRotation = rotation;
         }
 
-        private void OnValidate()
-        {
-            // 0 samples every frame (noisy above a few hundred fps); beyond 1/30 s the motion would visibly lag.
-            _minimumSampleInterval = Mathf.Clamp(_minimumSampleInterval, 0f, 1f / 30f);
-            // 0 disables smoothing; beyond 1 s the liquid would react to motion that ended long ago.
-            _accelerationSmoothing = Mathf.Clamp(_accelerationSmoothing, 0f, 1f);
-            // Negative would make spinning reduce agitation; above 10 rotation would swamp linear shaking.
-            _angularAgitationScale = Mathf.Clamp(_angularAgitationScale, 0f, 10f);
-            // A strictly positive attack keeps the envelope a filter rather than a copy of the raw signal.
-            _agitationAttack = Mathf.Clamp(_agitationAttack, 0.001f, 1f);
-            // Release must not be faster than attack, otherwise the envelope would favour calm over shaking.
-            _agitationRelease = Mathf.Clamp(_agitationRelease, _agitationAttack, 10f);
-            // Purely visual; keep the arrows a visible, finite length.
-            _gizmoScale = Mathf.Clamp(_gizmoScale, 0.001f, 1f);
-        }
-
         private void OnDrawGizmosSelected()
         {
             Vector3 origin = MeasurementPoint.position;
@@ -295,11 +271,11 @@ namespace EnhancedFishtanks.Tank
 
             // Red: filtered linear acceleration. Blue: velocity. Yellow: angular velocity axis (right-hand rule).
             Gizmos.color = Color.red;
-            Gizmos.DrawLine(origin, origin + LinearAcceleration * _gizmoScale);
+            Gizmos.DrawLine(origin, origin + LinearAcceleration * GizmoScale);
             Gizmos.color = Color.cyan;
-            Gizmos.DrawLine(origin, origin + LinearVelocity * _gizmoScale);
+            Gizmos.DrawLine(origin, origin + LinearVelocity * GizmoScale);
             Gizmos.color = Color.yellow;
-            Gizmos.DrawLine(origin, origin + AngularVelocity * _gizmoScale);
+            Gizmos.DrawLine(origin, origin + AngularVelocity * GizmoScale);
         }
     }
 }

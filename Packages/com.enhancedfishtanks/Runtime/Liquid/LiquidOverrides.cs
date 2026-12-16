@@ -13,6 +13,7 @@ namespace EnhancedFishtanks.Liquid
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(LiquidSlosh))]
+    [AddComponentMenu("Enhanced Fishtanks/Liquid Overrides")]
     public sealed class LiquidOverrides : MonoBehaviour
     {
         [Tooltip("Colour of the liquid body; alpha is how opaque a deep view through it gets.")]

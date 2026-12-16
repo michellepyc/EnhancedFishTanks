@@ -8,6 +8,7 @@ namespace EnhancedFishtanks.Demo
     /// "ν 0.15 m²/s". It follows the liquid while playing, so a viscosity changed in the Inspector shows at once.
     /// </summary>
     [RequireComponent(typeof(TextMesh))]
+    [AddComponentMenu("Enhanced Fishtanks/Demo/Liquid Label")]
     public sealed class LiquidLabel : MonoBehaviour
     {
         [Tooltip("The container whose liquid is described.")]

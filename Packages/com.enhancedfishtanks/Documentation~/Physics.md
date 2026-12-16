@@ -57,7 +57,7 @@ max|J₁| = 0.58187.
   ζ = 2νk²/ω. Negligible for water in big tanks; it matters for honey in a cup and for short waves.
 - **Large amplitude**: damping rises once waves get steep, run up the walls and break (Dodge 2000: noticeably
   nonlinear above a wall amplitude of about 10 % of the tank size; Bäuerlein & Avila 2021). Modelled as
-  ζ = c·η_wall/L, the amplitude-dependent damping used in equivalent mechanical models. c is a tuning parameter.
+  ζ = c·η_wall/L, the amplitude-dependent damping used in equivalent mechanical models, with c = 8 (tuned by eye).
 - The total is capped at `SloshMath.MaximumDampingRatio` = 100. Past ζ = 1 a mode no longer swings but creeps back,
   its slow root taking about 2ζ/ω: thick honey (ν = 0.15 m²/s) in the demo bottle reaches ζ ≈ 30 in its first mode,
   so a jerk settles over about 3 s. The cap only stops runaway values in the shortest modes. APPROXIMATE: the bulk term
@@ -77,7 +77,7 @@ max|J₁| = 0.58187.
 
 When the tank rotates, its walls at the surface move relative to the liquid's centre. Treating the liquid at half its
 depth as a point on that lever arm, angular acceleration α adds (h/2)·α of tangential acceleration, scaled by a
-coupling factor (0 disables it). A heuristic, not part of the linear theory.
+coupling factor of 0.5. A heuristic, not part of the linear theory.
 
 Vertical motion is not modelled: lifting or lowering a container leaves the surface level, as in the linear
 ideal-fluid theory, and gravity is the constant g. (Faraday waves, a vertical response and liquid lifting off the
@@ -107,10 +107,10 @@ after `TankMotionState` has measured the tank at −200:
 3. **Modes.** The shape sets each axis's modes for this frame: a box its odd modes m = 1, 3, 5, 7 over the surface's
    chords (§1); a cup or bottle the four cylinder modes with R the radius of its free surface, narrower in a bottle's
    shoulder (§2). Each is a damped oscillator with ω² = g·k·tanh(kh).
-4. **Step.** Each axis is driven by the tank's exact per-frame change in velocity (no impulse lost, no filter lag)
-   plus the rotation coupling of §4. Damping per mode: the physical viscous damping (§3), a small residual
-   game-feel term for what the formulas omit (surface tension, the contact line), and the amplitude term for run-up
-   and breaking. Big sloshes die within a swing or two, short waves faster than long ones, small sway lingers. A
+4. **Step.** Each axis is driven by the tank's exact per-frame change in velocity (no impulse lost, no filter lag) plus
+   the rotation coupling of §4. Damping per mode: the physical viscous damping (§3), a small residual game-feel term
+   (damping ratio 0.05) for what the formulas omit (surface tension, the contact line), and the amplitude term for
+   run-up and breaking. Big sloshes die within a swing or two, short waves faster than long ones, small sway lingers. A
    liquid too thick to slosh also leans with the container after a tilt and then flows level (§3).
 5. **Soft limits** on what is displayed (the simulated state is untouched): the slosh's slope bound Σ|βₘ|·max|ψₘ|·kₘ
    stays below tan(max slope), and the rise bound Σ|βₘ|·max|ψₘ| of slosh and lean together stays below the room to

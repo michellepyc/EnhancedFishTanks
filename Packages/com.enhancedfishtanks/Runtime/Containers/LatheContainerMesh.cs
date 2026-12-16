@@ -15,11 +15,13 @@ namespace EnhancedFishtanks.Containers
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(LatheTankVolume))]
+    [AddComponentMenu("Enhanced Fishtanks/Lathe Container Mesh")]
     public sealed class LatheContainerMesh : MonoBehaviour, IContainerMeshSource
     {
         /// <summary>Number of segments around the axis.</summary>
         public const int Segments = 48;
 
+        [Header("References")]
         [Tooltip("Mesh filters that show the liquid volume (the surface and body renderers share one mesh).")]
         [SerializeField]
         private MeshFilter[] _liquidMeshFilters = new MeshFilter[0];

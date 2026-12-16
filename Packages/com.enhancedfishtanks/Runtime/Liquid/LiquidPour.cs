@@ -19,6 +19,7 @@ namespace EnhancedFishtanks.Liquid
     /// </remarks>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(LiquidSlosh))]
+    [AddComponentMenu("Enhanced Fishtanks/Liquid Pour")]
     public sealed class LiquidPour : MonoBehaviour
     {
         // Fraction of √(2gh) the liquid has as it leaves the edge (a weir's nappe leaves at about the critical speed).

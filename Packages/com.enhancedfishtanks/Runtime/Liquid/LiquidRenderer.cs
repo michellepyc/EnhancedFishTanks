@@ -13,6 +13,7 @@ namespace EnhancedFishtanks.Liquid
     /// </remarks>
     [DefaultExecutionOrder(-50)]
     [DisallowMultipleComponent]
+    [AddComponentMenu("Enhanced Fishtanks/Liquid Renderer")]
     public sealed class LiquidRenderer : MonoBehaviour
     {
         private static readonly int SurfacePointId = Shader.PropertyToID("_SurfacePoint");

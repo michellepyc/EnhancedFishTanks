@@ -14,6 +14,7 @@ namespace EnhancedFishtanks.Tank
     /// </remarks>
     [DefaultExecutionOrder(-300)]
     [DisallowMultipleComponent]
+    [AddComponentMenu("Enhanced Fishtanks/Scripted Tank Motion")]
     public sealed class ScriptedTankMotion : MonoBehaviour
     {
         /// <summary>The shape of the scripted motion.</summary>

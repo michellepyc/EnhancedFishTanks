@@ -14,6 +14,7 @@ namespace EnhancedFishtanks.Demo
     /// the frame allocation-free it never formats numbers at runtime: every value from −99.99 to 99.99 is turned
     /// into a string once in <c>Awake</c>, and each frame simply picks the cached string for the rounded value.
     /// </remarks>
+    [AddComponentMenu("Enhanced Fishtanks/Demo/Tank Debug Hud")]
     public sealed class TankDebugHud : MonoBehaviour
     {
         // Two decimals, −99.99 .. 99.99: 19 999 cached strings (about 0.6 MB), built once.
